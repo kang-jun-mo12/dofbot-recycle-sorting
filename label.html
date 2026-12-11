@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YOLO-seg 촬영</title>
+<style>
+ :root{--bg:#14161a;--panel:#1d2026;--line:#30343c;--text:#e6e6e6;--mute:#9aa0a8;--acc:#4da3ff;--bad:#ff5d5d;--ok:#3ccf7a}
+ *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Malgun Gothic",sans-serif}
+ header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+ h1{font-size:16px;margin:0} .mute{color:var(--mute)}
+ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:14px 16px}
+ @media (max-width:900px){main{grid-template-columns:1fr}}
+ .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+ .card h2{font-size:14px;margin:0 0 8px} img{width:100%;display:block;border-radius:6px;background:#000}
+ button{background:#2a2f37;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer;font:inherit}
+ button:hover{border-color:var(--acc)} button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+ button.danger{color:var(--bad)} kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+ table{border-collapse:collapse;width:100%} td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+ select{background:#2a2f37;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px}
+ .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+ .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+ #status{min-height:20px} .err{color:var(--bad)} .good{color:var(--ok)}
+ .list{max-height:220px;overflow:auto} .list div{padding:3px 6px;cursor:pointer;border-radius:4px} .list div:hover{background:#2a2f37}
+ .list .cur{background:#26354a} tr.sel td{background:#26354a}
+</style></head><body>
+<header>
+ <h1>YOLO-seg 데이터 촬영</h1>
+ <button class="primary" id="cap">촬영 + 자동 라벨 <kbd>P</kbd></button>
+ <span id="status" class="mute"></span>
+</header>
+<main>
+ <section class="card">
+  <h2>항공캠 실시간 <span class="mute">(팔은 접어서 옆으로, 손·물체를 색종이 위에 두지 마세요)</span></h2>
+  <img id="live" src="__CAM__/external.mjpg" alt="external camera">
+  <div class="row"><span class="mute">누적:</span> <b id="nimg">0</b> 장</div>
+  <table id="counts"></table>
+ </section>
+ <section class="card">
+  <h2>자동 라벨 <span class="mute" id="cur"></span></h2>
+  <img id="ov" alt="labels">
+  <table id="objs"></table>
+  <div class="row">
+   <button class="danger" id="trash">이 사진 버리기 <kbd>Del</kbd></button>
+   <span class="mute">물체 번호 <kbd>1</kbd>~<kbd>9</kbd> 선택 → 클래스 바꾸기 / <kbd>X</kbd> 그 물체 라벨 삭제. 빠진 물체가 있으면 사진을 버리세요.</span>
+  </div>
+  <h2 style="margin-top:12px">최근 촬영</h2>
+  <div class="list" id="list"></div>
+ </section>
+</main>
+<script>
+const CLASSES = __CLASSES__, KO = __KO__, PAL = __PALETTE__;
+const $ = id => document.getElementById(id);
+let cur = null, meta = null, sel = -1, busy = false;
+async function api(p, body) {
+  const r = await fetch(p, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  return r.json();
+}
+function setStatus(t, cls) { $("status").textContent = t; $("status").className = cls || "mute"; }
+async function capture() {
+  if (busy) return; busy = true; setStatus("촬영·인식 중...");
+  try {
+    const j = await api("/api/capture", {});
+    if (!j.ok) { setStatus("실패: " + j.error, "err"); return; }
+    setStatus(`저장 ${j.name}: 물체 ${j.objects.length}개 (사진 ${j.t_fetch}s, 인식 ${j.t_analyse}s, ${j.method})`, "good");
+    await load(j.name); await refresh();
+  } catch (e) { setStatus("오류: " + e, "err"); } finally { busy = false; }
+}
+async function load(name) {
+  cur = name; sel = -1; meta = await api("/api/meta/" + name); $("cur").textContent = name; draw();
+}
+function draw() {
+  if (!cur) return;
+  $("ov").src = `/overlay/${cur}.jpg?sel=${sel}&t=${Date.now()}`;
+  $("objs").innerHTML = "<tr><th>#</th><th>클래스</th><th>자동 판정</th><th></th></tr>" + meta.objects.map((o, k) =>
+    `<tr class="${k === sel ? "sel" : ""}"><td>${k + 1}</td><td><span class="sw" style="background:${PAL[CLASSES.indexOf(o.cls)]}"></span>
+     <select data-k="${k}">${CLASSES.map(c => `<option value="${c}" ${c === o.cls ? "selected" : ""}>${KO[c]}</option>`).join("")}</select></td>
+     <td class="mute">${KO[o.auto]}${o.cls !== o.auto ? " → 수정됨" : ""} · r ${o.r}${o.src ? " · " + o.src : ""}</td>
+     <td><button class="danger" data-del="${k}">삭제</button></td></tr>`).join("");
+  document.querySelectorAll("#objs select").forEach(s => s.onchange = () => setCls(+s.dataset.k, s.value));
+  document.querySelectorAll("#objs [data-del]").forEach(b => b.onclick = () => delObj(+b.dataset.del));
+  document.querySelectorAll("#list div").forEach(d => d.classList.toggle("cur", d.dataset.n === cur));
+}
+async function save(objs) {
+  const j = await api("/api/update", {name: cur, objects: objs}); meta.objects = j.objects; draw(); refresh();
+}
+function setCls(k, c) { save(meta.objects.map((o, i) => ({cls: i === k ? c : o.cls}))); }
+function delObj(k) { sel = -1; save(meta.objects.map((o, i) => i === k ? null : {cls: o.cls})); }
+async function trash() {
+  if (!cur) return; await api("/api/trash", {name: cur}); setStatus(`${cur} 버림 (_trash 폴더로 이동)`);
+  cur = null; meta = null; $("ov").removeAttribute("src"); $("objs").innerHTML = ""; $("cur").textContent = ""; refresh();
+}
+async function refresh() {
+  const j = await api("/api/list"); $("nimg").textContent = j.images;
+  $("counts").innerHTML = "<tr><th>클래스</th><th>개수</th></tr>" + CLASSES.map((c, i) =>
+    `<tr><td><span class="sw" style="background:${PAL[i]}"></span>${KO[c]} <span class="mute">(${i})</span></td><td>${j.counts[c]}</td></tr>`).join("");
+  $("list").innerHTML = j.rows.map(r => `<div data-n="${r.name}">${r.name} · 물체 ${r.n}${r.fixed ? ` · 수정 ${r.fixed}` : ""}</div>`).join("");
+  document.querySelectorAll("#list div").forEach(d => { d.onclick = () => load(d.dataset.n); d.classList.toggle("cur", d.dataset.n === cur); });
+}
+$("cap").onclick = capture; $("trash").onclick = trash;
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  const k = e.key.toLowerCase();
+  if (k === "p") capture();
+  else if (e.key === "Delete") trash();
+  else if (/^[1-9]$/.test(k) && meta && +k <= meta.objects.length) { sel = +k - 1; draw(); }
+  else if (k === "x" && sel >= 0) delObj(sel);
+});
+refresh();
+</script>
+</body></html>

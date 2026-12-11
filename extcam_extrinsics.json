@@ -1,0 +1,22 @@
+{
+ "camera": "external OV5647 2592x1944 (fisheye model in extcam_intrinsics.json)",
+ "source": "camera_pose_check 2026-12-10 18:52:06 (default set-up + plate markers)",
+ "robot_to_camera": {
+  "rvec": [
+   2.138757136506464,
+   -1.6558320963165436,
+   0.5775125541522529
+  ],
+  "tvec_cm": [
+   -14.920927421410745,
+   25.880604439888728,
+   26.439869853100177
+  ]
+ },
+ "camera_position_robot_cm": [
+  10.436044514954933,
+  -9.431667644555331,
+  37.331475988264884
+ ],
+ "reprojection_rms_px": 1.8155913566185502
+}

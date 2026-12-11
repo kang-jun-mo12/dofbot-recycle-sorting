@@ -1,0 +1,96 @@
+{
+ "time": "2026-12-07 17:19:57",
+ "method": "hand-touched (hand_poses session_20261207_160716, first pose dropped) + sag measured in the air 2 cm above",
+ "points": [
+  {
+   "n": 2,
+   "x": 8.92,
+   "y": -6.6,
+   "r": 11.1,
+   "z_plate_measured": -1.05,
+   "sag": 0.16,
+   "z_plate": -0.89,
+   "pitch_used": 88.0
+  },
+  {
+   "n": 3,
+   "x": 11.93,
+   "y": -0.54,
+   "r": 11.94,
+   "z_plate_measured": -0.91,
+   "sag": 0.08,
+   "z_plate": -0.83,
+   "pitch_used": 88.0
+  },
+  {
+   "n": 4,
+   "x": 10.51,
+   "y": 7.44,
+   "r": 12.88,
+   "z_plate_measured": -1.15,
+   "sag": 0.38,
+   "z_plate": -0.77,
+   "pitch_used": 88.0
+  },
+  {
+   "n": 5,
+   "x": 16.08,
+   "y": -12.79,
+   "r": 20.55,
+   "z_plate_measured": -0.71,
+   "sag": 0.29,
+   "z_plate": -0.42,
+   "pitch_used": 73.1
+  },
+  {
+   "n": 6,
+   "x": 20.52,
+   "y": -1.11,
+   "r": 20.55,
+   "z_plate_measured": -0.7,
+   "sag": 0.73,
+   "z_plate": 0.03,
+   "pitch_used": 73.1
+  },
+  {
+   "n": 7,
+   "x": 17.1,
+   "y": 11.06,
+   "r": 20.37,
+   "z_plate_measured": -0.76,
+   "sag": 0.66,
+   "z_plate": -0.1,
+   "pitch_used": 73.7
+  },
+  {
+   "n": 8,
+   "x": 22.93,
+   "y": -16.9,
+   "r": 28.48,
+   "z_plate_measured": 0.32,
+   "sag": 1.11,
+   "z_plate": 1.43,
+   "pitch_used": 47.2
+  },
+  {
+   "n": 9,
+   "x": 28.8,
+   "y": -2.57,
+   "r": 28.91,
+   "z_plate_measured": 0.21,
+   "sag": 0.89,
+   "z_plate": 1.1,
+   "pitch_used": 46.6
+  },
+  {
+   "n": 10,
+   "x": 21.57,
+   "y": 16.13,
+   "r": 26.93,
+   "z_plate_measured": -0.55,
+   "sag": 0.74,
+   "z_plate": 0.19,
+   "pitch_used": 53.2
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+# laptop, general Python 3.10 (collect_server.py and the pick scripts)
+numpy
+opencv-contrib-python   # cv2.aruco
+scipy
+# only for the make_*.py printouts (marker sheets, assembly guide)
+pillow
+pymupdf

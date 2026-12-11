@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOFBOT 직접 교시</title>
+<style>
+  :root { --bg:#0f1216; --panel:#181d24; --line:#2a313b; --text:#e6e9ee; --dim:#9aa4b2; --accent:#4fa3ff;
+          --warn:#ffb020; --bad:#ff5a5a; --ok:#3ccf7a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:14px; grid-template-columns:1fr 1fr; }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } }
+  h1 { font-size:20px; margin:0; grid-column:1/-1; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .panel h2 { font-size:15px; margin:0 0 10px; color:var(--dim); font-weight:600; }
+  .torque { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .state { font-weight:700; padding:4px 10px; border-radius:999px; }
+  .on { background:#123524; color:var(--ok); } .off { background:#3a1a1a; color:var(--bad); }
+  button { font:inherit; border:1px solid var(--line); background:#222a35; color:var(--text); border-radius:8px;
+           padding:9px 14px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#05121f; font-weight:700; }
+  button.danger { border-color:var(--bad); color:var(--bad); }
+  .warn { color:var(--warn); font-size:13px; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td, th { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--dim); font-weight:500; }
+  .big { font-size:22px; font-weight:700; }
+  input[type=text] { font:inherit; width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
+                     background:#10151b; color:var(--text); }
+  kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:13px; }
+  #saved { max-height:360px; overflow:auto; }
+  .flash { position:fixed; left:50%; top:18px; transform:translateX(-50%); background:var(--ok); color:#04170c;
+           font-weight:700; padding:8px 16px; border-radius:8px; display:none; }
+  .flash.err { background:var(--bad); color:#fff; }
+  .cams { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .cams img { width:100%; border-radius:8px; border:1px solid var(--line); background:#000; }
+  @media (max-width:820px) { .cams { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="flash" id="flash"></div>
+<main>
+  <h1>DOFBOT 직접 교시 — 손으로 움직이고 <kbd>S</kbd>로 저장</h1>
+
+  <section class="panel">
+    <h2>토크</h2>
+    <div class="torque">
+      <span class="state on" id="tstate">토크 켜짐</span>
+      <button class="danger" id="toff">토크 끄기 (손으로 움직이기)</button>
+      <button id="ton">토크 켜기 (지금 자세로 고정)</button>
+    </div>
+    <div class="warn">토크를 끄면 팔이 힘없이 떨어져요. 반드시 손으로 팔을 받친 뒤 끄세요. 끝나면 다시 켜면 그 자세 그대로 고정돼요.</div>
+  </section>
+
+  <section class="panel">
+    <h2>저장 (<kbd>S</kbd> 키 또는 버튼)</h2>
+    <input type="text" id="label" placeholder="메모 (예: 피크닉 누움 - 잡는 자세)">
+    <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap">
+      <button class="primary" id="save">현재 자세 저장 (S)</button>
+      <button id="undo">마지막 저장 취소</button>
+      <a href="/poses.jsonl"><button>저장 파일 받기</button></a>
+    </div>
+    <div style="color:var(--dim); font-size:13px; margin-top:8px" id="dir"></div>
+  </section>
+
+  <section class="panel">
+    <h2>현재 서보 각도 (실시간)</h2>
+    <table id="servos"><tr><th>서보</th><th>각도</th></tr></table>
+  </section>
+
+  <section class="panel">
+    <h2>그리퍼 끝 위치 (모델 계산)</h2>
+    <table id="tip"></table>
+  </section>
+
+  <section class="panel" style="grid-column:1/-1">
+    <h2>저장된 자세 <span id="count"></span></h2>
+    <div id="saved"><table id="list"><tr><th>#</th><th>시간</th><th>메모</th><th>서보 [1..6]</th><th>끝 (x, y, 판 위 z, 기울기)</th></tr></table></div>
+  </section>
+
+  <section class="cams">
+    <img id="camExt" alt="external camera">
+    <img id="camWrist" alt="wrist camera">
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const NAMES = ["1 베이스", "2 어깨", "3 팔꿈치", "4 손목 상하", "5 손목 회전", "6 그리퍼"];
+let torque = true;
+
+function flash(msg, err) {
+  const f = $("flash"); f.textContent = msg; f.className = "flash" + (err ? " err" : "");
+  f.style.display = "block"; clearTimeout(flash.t); flash.t = setTimeout(() => (f.style.display = "none"), 1600);
+}
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+function setTorque(on) {
+  torque = on;
+  $("tstate").textContent = on ? "토크 켜짐" : "토크 꺼짐 — 손으로 움직이세요";
+  $("tstate").className = "state " + (on ? "on" : "off");
+}
+async function poll() {
+  try {
+    const j = await api("/api/state");
+    setTorque(j.torque);
+    $("servos").innerHTML = "<tr><th>서보</th><th>각도</th></tr>" + j.servos.map((v, i) =>
+      `<tr><td>${NAMES[i]}</td><td class="big">${v == null ? "—" : v.toFixed(1)}°</td></tr>`).join("");
+    const t = j.tip;
+    $("tip").innerHTML = t ? `<tr><td>X (앞)</td><td class="big">${t.x.toFixed(1)} cm</td></tr>
+      <tr><td>Y (왼쪽)</td><td class="big">${t.y.toFixed(1)} cm</td></tr>
+      <tr><td>판 위 높이</td><td class="big">${t.z_above_plate.toFixed(1)} cm</td></tr>
+      <tr><td>베이스 축 거리</td><td>${t.r.toFixed(1)} cm</td></tr>
+      <tr><td>기울기 (아래 +)</td><td>${t.pitch.toFixed(1)}°</td></tr>` : "<tr><td>읽기 실패</td></tr>";
+    $("dir").textContent = "저장 위치 (Pi): " + j.dir;
+  } catch (e) { /* server busy: next poll */ }
+}
+function addRow(p) {
+  const t = p.tip;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${p.n}</td><td>${p.time.slice(11)}</td><td>${p.label || ""}</td>
+    <td>${p.servos.map((v) => v.toFixed(1)).join(", ")}</td>
+    <td>${t ? `${t.x.toFixed(1)}, ${t.y.toFixed(1)}, ${t.z_above_plate.toFixed(1)}, ${t.pitch.toFixed(0)}°` : ""}</td>`;
+  $("list").appendChild(tr);
+  $("count").textContent = `(${p.n}개)`;
+}
+async function loadList() {
+  const j = await api("/api/poses");
+  $("list").innerHTML = "<tr><th>#</th><th>시간</th><th>메모</th><th>서보 [1..6]</th><th>끝 (x, y, 판 위 z, 기울기)</th></tr>";
+  j.poses.forEach(addRow);
+  $("count").textContent = `(${j.poses.length}개)`;
+}
+async function save() {
+  const j = await api("/api/save", { label: $("label").value });
+  if (j.ok) { addRow(j.pose); flash(`#${j.pose.n} 저장: ${j.pose.servos.map((v) => v.toFixed(0)).join(", ")}`); }
+  else flash("저장 실패: " + j.error, true);
+}
+$("toff").onclick = async () => {
+  if (!confirm("팔을 손으로 받치고 있나요? 토크를 끄면 팔이 떨어질 수 있어요.")) return;
+  const j = await api("/api/torque", { on: false }); setTorque(j.torque); flash("토크 꺼짐");
+};
+$("ton").onclick = async () => { const j = await api("/api/torque", { on: true }); setTorque(j.torque); flash("토크 켜짐 (현재 자세로 고정)"); };
+$("save").onclick = save;
+$("undo").onclick = async () => { const j = await api("/api/delete_last", {}); await loadList(); flash(j.removed ? `#${j.removed.n} 취소됨` : "취소할 저장이 없어요"); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;            // typing a note
+  if ((e.code === "KeyS" || e.key === "ㄴ") && !e.repeat) { e.preventDefault(); save(); }
+});
+const host = location.hostname;
+$("camExt").src = `http://${host}:8090/external.mjpg`;
+$("camWrist").src = `http://${host}:8090/wrist.mjpg`;
+loadList(); poll(); setInterval(poll, 300);
+</script>
+</body>
+</html>

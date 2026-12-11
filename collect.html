@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOFBOT 데이터 수집</title>
+<style>
+  :root { --bg:#0f1216; --panel:#181d24; --line:#2a313b; --text:#e6e9ee; --dim:#9aa4b2; --accent:#4fa3ff;
+          --ok:#3ccf7a; --bad:#ff5a5a; --warn:#ffb020; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:14px; grid-template-columns:360px 1fr; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  h1 { grid-column:1/-1; font-size:20px; margin:0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .panel h2 { font-size:14px; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  label { display:block; font-size:13px; color:var(--dim); margin:10px 0 4px; }
+  select, input[type=text] { width:100%; font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
+                             background:#10151b; color:var(--text); }
+  button { font:inherit; border:1px solid var(--line); background:#222a35; color:var(--text); border-radius:10px;
+           padding:12px 14px; cursor:pointer; width:100%; margin-top:10px; font-weight:700; }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+  #start { background:var(--accent); border-color:var(--accent); color:#05121f; font-size:17px; }
+  #abort { border-color:var(--bad); color:var(--bad); }
+  #save { background:var(--ok); border-color:var(--ok); color:#04170c; }
+  #discard { border-color:var(--bad); color:var(--bad); }
+  .phase { font-size:18px; font-weight:800; padding:8px 12px; border-radius:8px; text-align:center; }
+  .idle { background:#1e2530; } .running { background:#12304d; color:#8cc8ff; }
+  .aborting, .finishing { background:#3a2e10; color:var(--warn); } .decide { background:#123524; color:var(--ok); }
+  .cams { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .cams img { width:100%; border-radius:8px; border:1px solid var(--line); background:#000; aspect-ratio:4/3; object-fit:cover; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; font-size:14px; }
+  th { color:var(--dim); font-weight:500; }
+  pre { margin:0; white-space:pre-wrap; font:12px/1.45 ui-monospace,Consolas,monospace; color:#c9d1db; max-height:240px; overflow:auto; }
+  .small { font-size:12px; color:var(--dim); }
+  .decide-box { display:none; border:1px solid var(--ok); border-radius:10px; padding:12px; margin-top:12px; }
+  #autoStart { background:var(--ok); border-color:var(--ok); color:#04170c; font-size:22px; padding:20px 14px; }
+  #halt { border-color:var(--bad); color:var(--bad); }
+  .tally { margin-top:10px; padding:10px 12px; border-radius:8px; background:#10151b; border:1px solid var(--line); font-size:14px; }
+  .tally b { font-size:18px; }
+  .gorow { display:flex; gap:10px; align-items:stretch; margin-top:10px; }
+  .gorow button { margin-top:0; flex:1; }
+  .timer { min-width:118px; display:flex; align-items:center; justify-content:center; border-radius:10px;
+           border:1px solid var(--line); background:#10151b; font:800 30px/1 ui-monospace,Consolas,monospace;
+           color:var(--dim); font-variant-numeric:tabular-nums; }
+  .timer.live { color:#04170c; background:var(--ok); border-color:var(--ok); }
+  .timer.done { color:var(--ok); border-color:var(--ok); }
+  #autoStart.running { background:#12304d; border-color:#4fa3ff; color:#8cc8ff; opacity:1; cursor:default;
+                       animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(79,163,255,.25); } }
+  .msg { display:none; margin-top:10px; padding:10px 12px; border-radius:8px; font-weight:700; }
+  .msg.info { display:block; background:#12304d; color:#8cc8ff; }
+  .msg.bad { display:block; background:#3a1414; color:#ff8a8a; border:1px solid var(--bad); }
+  details { margin-top:14px; } summary { cursor:pointer; color:var(--dim); font-size:13px; }
+  kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">DOFBOT 분리수거</h1>
+
+  <section class="panel">
+    <div class="phase idle" id="phase">대기</div>
+    <div class="gorow">
+      <button id="autoStart">▶ 분리수거 시작 <kbd>A</kbd></button>
+      <div class="timer" id="timer" title="이번 판 진행 시간">00:00</div>
+    </div>
+    <button id="autoStop">멈춤 (지금 잡는 물체까지만 하고)</button>
+    <button id="halt">지금 바로 멈추고 접기 <kbd>Esc</kbd></button>
+    <button id="scenePreview">판 인식만 해보기 (팔은 안 움직임)</button>
+    <div class="msg" id="msg"></div>
+    <div class="tally" id="tally">판에 물체를 올리고 시작을 누르세요.</div>
+    <p class="small" id="howto">물체를 판 위에 올리고 버튼 하나만 누르면 됩니다. 종류(YOLO+CLIP) → 크기를 모르는 종이팩은 사진으로 재기 →
+      가장자리에서 놓친 종이팩은 SAM으로 다시 찾기 → 가까운 것부터(키 큰 것 먼저) 색종이에 옮기기 → 판이 빌 때까지 반복 → 접은 자세로 끝.</p>
+    <details id="manual">
+    <summary>고급: 물체를 직접 골라 한 번만 집기</summary>
+    <label>물체 / 자세</label>
+    <select id="task"></select>
+    <label>놓을 색종이</label>
+    <select id="colour"></select>
+    <label>메모 (선택)</label>
+    <input type="text" id="note" placeholder="예: 반원 왼쪽 구역, 다른 물체 2개 같이 둠">
+    <button id="start">수집 시작 <kbd>Space</kbd></button>
+    <button id="abort">중단하고 초기 자세로</button>
+    <div class="decide-box" id="decideBox">
+      <div id="summary"></div>
+      <button id="save">이 에피소드 저장 <kbd>Enter</kbd></button>
+      <button id="discard">버리기 <kbd>Del</kbd></button>
+    </div>
+    </details>
+    <p class="small" id="pi"></p>
+    <p class="small" id="dir"></p>
+  </section>
+
+  <section class="panel">
+    <div class="cams">
+      <img id="ext" alt="external camera">
+      <!-- wrist camera removed 2026-12-07 (not used) -->
+    </div>
+    <h2 style="margin-top:12px">자동 인식 결과 (보라 = 다음에 잡을 물체)</h2>
+    <img id="scene" alt="scene" style="width:100%;border-radius:8px;border:1px solid #2a313b;background:#000">
+    <table id="sceneList"></table>
+    <div id="countsBox"><h2 style="margin-top:12px">저장된 에피소드 수</h2>
+    <table id="counts"></table></div>
+    <h2 style="margin-top:12px">진행 기록</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let st = null, filled = false, clockOff = 0;
+// user 2026-12-10: "옆에 타이머 둬서 진행시간 체크" - this round's time, counted from the server's start time
+function tick() {
+  const t = st && st.tally, el = $("timer");
+  if (!t || !t.started) { el.textContent = "00:00"; el.className = "timer"; return; }
+  const end = t.finished || (Date.now() / 1000 + clockOff);
+  const s = Math.max(0, Math.floor(end - t.started));
+  el.textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  el.className = "timer " + (st.auto ? "live" : "done");
+}
+setInterval(tick, 250);
+const PHASE = { idle: "대기", running: "수집 중", aborting: "중단 - 초기 자세로 돌아가는 중",
+                finishing: "초기 자세로 돌아가는 중", decide: "저장할까요?" };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+// 2026-12-10: no alert() - a pop-up the app's browser pane does not show freezes the whole page ("버튼이 안 먹혀")
+let msgTimer = null;
+function say(text, kind, ms) {
+  const m = $("msg");
+  m.textContent = text; m.className = "msg " + (text ? (kind || "info") : "");
+  clearTimeout(msgTimer);
+  if (text && ms) msgTimer = setTimeout(() => say(""), ms);
+}
+async function post(path, body, busyText) {
+  if (busyText) say(busyText, "info");
+  try { return await api(path, body); }
+  catch (e) { return { ok: false, error: "수집 서버(8095)에 연결이 안 돼요 - 서버가 켜져 있는지 확인해 주세요" }; }
+}
+function fill(s) {
+  if (filled) return;
+  $("task").innerHTML = Object.entries(s.tasks).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("colour").innerHTML = Object.entries(s.colours).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  try {
+    const saved = JSON.parse(localStorage.getItem("collect.sel") || "{}");
+    if (saved.task) $("task").value = saved.task;
+    if (saved.colour) $("colour").value = saved.colour;
+  } catch (e) { /* storage blocked */ }
+  filled = true;
+}
+async function poll() {
+  try {
+    st = await api("/api/status");
+    fill(st);
+    const p = st.phase;
+    $("phase").textContent = PHASE[p] + (p === "running" && st.frames != null ? ` · ${st.frames} 프레임` : "");
+    $("phase").className = "phase " + p;
+    $("start").disabled = p !== "idle" || st.auto;
+    $("autoStart").disabled = p !== "idle" || st.auto;
+    // user 2026-12-10: "눌린거면 실행 중이라는 표시가 뜨게" - the button itself says it is running
+    $("autoStart").classList.toggle("running", !!st.auto);
+    $("autoStart").innerHTML = st.auto ? (p === "running" ? "● 분리수거 실행 중 · 집는 중" : "● 분리수거 실행 중 · 판 살펴보는 중")
+                                       : "▶ 분리수거 시작 <kbd>A</kbd>";
+    clockOff = (st.now || Date.now() / 1000) - Date.now() / 1000;
+    $("autoStop").disabled = !st.auto;
+    $("halt").disabled = !st.auto && p !== "running";
+    if (!st.record) {                                   // sorting only: no episodes are saved
+      $("title").textContent = "DOFBOT 분리수거";
+      document.title = "DOFBOT 분리수거";
+      $("countsBox").style.display = "none";
+      $("phase").textContent = st.auto ? (p === "running" ? "분리수거 중 · 집는 중" : "분리수거 중 · 판 살펴보는 중")
+                             : (p === "idle" ? "대기" : PHASE[p]);
+    } else {
+      $("title").textContent = "DOFBOT ACT 데이터 수집";
+      $("countsBox").style.display = "";
+      if (st.auto) $("phase").textContent = "자동 · " + $("phase").textContent;
+    }
+    const t = st.tally;
+    if (t) {
+      const names = Object.entries(t.placed).map(([k, n]) => `${st.tasks[k] || k} ${n}`).join(", ");
+      const total = Object.values(t.placed).reduce((a, b) => a + b, 0);
+      const secs = Math.round(((t.finished || Date.now() / 1000) - t.started));
+      const last = (st.log || []).slice().reverse().find(l => /round finished|stopped|markers not found|not in the rest|could not start|scene failed/.test(l)) || "";
+      let end = "";
+      if (!st.auto && t.finished) {
+        end = st.log.some(l => /round finished/.test(l)) ? "<br>✅ 판이 비었어요 - 끝" :
+              /markers not found/.test(last) ? "<br>⚠ 판 모서리 마커가 안 보여요" :
+              /not in the rest/.test(last) ? "<br>⚠ 팔이 접은 자세가 아니라서 멈췄어요" : "<br>멈췄어요";
+        const sk = (last.match(/\((\d+) skipped/) || [])[1];
+        if (sk) end += ` (못 집고 남긴 것 ${sk}개)`;
+      }
+      $("tally").innerHTML = `이번 판: <b>${total}개 옮김</b>` + (t.failed ? ` · 실패/재시도 ${t.failed}` : "") +
+        ` · ${Math.floor(secs / 60)}분 ${secs % 60}초` + (names ? `<br><span class="small">${names}</span>` : "") + end;
+    }
+    $("sceneList").innerHTML = (st.scene || []).map((o, i) =>
+      `<tr><td>${i + 1}</td><td>${o.label}</td><td>${o.r} cm</td><td>${({ blue: "파랑", green: "초록", red: "빨강" })[o.colour] || ""}</td></tr>`).join("");
+    $("abort").disabled = p !== "running";
+    $("task").disabled = $("colour").disabled = p !== "idle";
+    $("decideBox").style.display = p === "decide" ? "block" : "none";
+    if (p === "decide" && st.summary) {
+      const s = st.summary;
+      const res = { placed: "종이 위에 놓음", failed: "실패", aborted: "중단됨", unknown: "결과 모름" }[s.result] || s.result;
+      $("summary").innerHTML = s.moved
+        ? `<b>${st.task.label}</b> → ${st.colour || st.task.colour}<br>${s.frames} 프레임 · ${s.seconds} 초 · 누락 ${s.dropped} · 스크립트 결과: <b>${res}</b>`
+        : `<b>팔이 움직이지 않았어요</b> (저장할 내용 없음)`;
+      $("save").disabled = !s.moved;
+    }
+    $("log").textContent = st.log.join("\n");
+    $("log").scrollTop = 1e9;
+    $("counts").innerHTML = "<tr><th>물체 / 자세</th><th>개수</th></tr>" +
+      Object.entries(st.counts).map(([k, n]) => `<tr><td>${st.tasks[k]}</td><td>${n}</td></tr>`).join("");
+    $("pi").textContent = `Pi 연결: 서보 ${st.pi.state} · 외부 카메라 ${st.pi.external}`;
+    $("dir").textContent = "저장 위치 (노트북): " + st.data_dir;
+  } catch (e) { $("phase").textContent = "수집 서버 연결 끊김"; }
+}
+async function start() {
+  if (!st || st.phase !== "idle") return;
+  try { localStorage.setItem("collect.sel", JSON.stringify({ task: $("task").value, colour: $("colour").value })); } catch (e) {}
+  const j = await api("/api/start", { task: $("task").value, colour: $("colour").value, note: $("note").value });
+  if (!j.ok) say("시작할 수 없어요: " + j.error, "bad");
+  poll();
+}
+async function abort() { if (st && st.phase === "running") { await api("/api/abort", {}); poll(); } }
+async function decide(save) { if (st && st.phase === "decide") { await api("/api/decide", { save }); poll(); } }
+$("start").onclick = start;
+$("autoStart").onclick = async () => {
+  $("autoStart").disabled = true;
+  $("autoStart").classList.add("running");
+  $("autoStart").textContent = "● 시작하는 중…";
+  const j = await post("/api/auto_start", {}, "시작하는 중…");
+  if (!j.ok) say("시작할 수 없어요: " + j.error, "bad"); else say("시작했어요 - 판을 살펴보는 중", "info", 4000);
+  poll();
+};
+$("halt").onclick = async () => {
+  const j = await post("/api/auto_stop", {}, "멈추고 접는 중…");
+  if (st && st.phase === "running") await post("/api/abort", {});
+  if (!j.ok) say(j.error, "bad"); poll();
+};
+$("autoStop").onclick = async () => { const j = await post("/api/auto_stop", {}, "지금 잡는 물체까지만 하고 멈춰요"); if (!j.ok) say(j.error, "bad"); poll(); };
+$("scenePreview").onclick = async () => {
+  $("scenePreview").disabled = true;
+  const j = await post("/api/scene", {}, "판 살펴보는 중… (5~20초, 팔은 안 움직여요)");
+  $("scenePreview").disabled = false;
+  if (!j.ok) say("인식 실패: " + (j.error || "판 모서리 마커가 안 보여요"), "bad");
+  else say(`인식 끝: 물체 ${(j.objects || []).length}개 - '자동 인식 결과' 사진을 보세요`, "info", 6000);
+  $("scene").src = `/scene.jpg?t=${Date.now()}`; poll();
+};
+$("abort").onclick = abort;
+$("save").onclick = () => decide(true);
+$("discard").onclick = () => decide(false);
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { if ($("manual").open) { e.preventDefault(); start(); } }  // manual pick only when its panel is open
+  else if (e.code === "KeyA") $("autoStart").click();
+  else if (e.code === "Escape") $("halt").click();
+  else if (e.code === "Enter" && !$("save").disabled) decide(true);
+  else if (e.code === "Delete" || e.code === "Backspace") decide(false);
+});
+function refreshCams() {
+  const t = Date.now();
+  $("ext").src = `/live/external.jpg?t=${t}`;
+
+  if (st && (st.auto || st.phase !== "idle")) $("scene").src = `/scene.jpg?t=${t}`;
+}
+poll(); setInterval(poll, 400); refreshCams(); setInterval(refreshCams, 250);
+</script>
+</body>
+</html>

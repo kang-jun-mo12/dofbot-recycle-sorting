@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DOFBOT 조작기</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #2a3038; --text: #e6e9ee; --muted: #8b95a3;
+    --accent: #3fb68b; --warn: #e5a13a; --bad: #e5604f; --key: #232a33;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif; font-size: 14px; }
+  #app { display: flex; height: 100%; }
+  #view { flex: 1; position: relative; min-width: 0; }
+  #view canvas { display: block; }
+  #hud { position: absolute; left: 12px; top: 10px; font-size: 13px; color: var(--muted); pointer-events: none; }
+  #hud b { color: var(--text); }
+  #msg { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 8px 14px;
+    border-radius: 8px; background: rgba(229,96,79,.92); color: #fff; font-weight: 600; opacity: 0;
+    transition: opacity .2s; pointer-events: none; }
+  #msg.show { opacity: 1; }
+  #msg.info { background: rgba(63,182,139,.92); color: #06130d; }
+  #autoBar { height: 6px; background: var(--key); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
+  #autoBar i { display: block; height: 100%; width: 0; background: var(--warn); }
+  #savedInfo b { font-variant-numeric: tabular-nums; }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  aside { width: 340px; flex: none; background: var(--panel); border-left: 1px solid var(--line);
+    overflow-y: auto; padding: 14px 16px 24px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    margin: 18px 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .cell { background: var(--key); border-radius: 6px; padding: 6px 8px; }
+  .cell .k { font-size: 11px; color: var(--muted); }
+  .cell .v { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
+  .servo { display: grid; grid-template-columns: 74px 1fr 40px; align-items: center; gap: 8px; margin: 4px 0; }
+  .servo .bar { height: 8px; background: var(--key); border-radius: 4px; position: relative; overflow: hidden; }
+  .servo .bar i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); border-radius: 4px; }
+  .servo .num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.keys { width: 100%; border-collapse: collapse; }
+  table.keys td { padding: 3px 0; }
+  table.keys td:first-child { width: 96px; }
+  kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin-right: 2px; text-align: center;
+    background: var(--key); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+    font-family: inherit; font-size: 12px; }
+  kbd.on { background: var(--accent); color: #06130d; border-color: var(--accent); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: var(--key); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 7px 10px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.danger { border-color: var(--bad); color: #ffb3a8; }
+  label.toggle { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--key); }
+  .pill.ok { background: rgba(63,182,139,.18); color: var(--accent); }
+  .pill.off { color: var(--muted); }
+  .pill.bad { background: rgba(229,96,79,.18); color: var(--bad); }
+  .pill.warn { background: rgba(229,161,58,.18); color: var(--warn); }
+  .pill.rec { background: var(--bad); color: #fff; font-weight: 700; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .55; } }
+  #cams { display: none; }
+  #cams img { width: 100%; border-radius: 6px; background: #000; margin-top: 6px; display: block; }
+  .speed { display: flex; gap: 4px; }
+  .speed span { flex: 1; text-align: center; padding: 3px 0; border-radius: 4px; background: var(--key); font-size: 12px; }
+  .speed span.on { background: var(--accent); color: #06130d; font-weight: 700; }
+  @media (max-width: 760px) { #app { flex-direction: column; } aside { width: auto; height: 46%; border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <div id="hud">마우스: 드래그 회전 · 휠 확대 · 우클릭 드래그 이동 &nbsp;|&nbsp; 그리퍼 끝 <b id="hudTip"></b></div>
+    <div id="msg"></div>
+  </div>
+  <aside>
+    <h1>DOFBOT 조작기</h1>
+    <div class="sub">직교 좌표 조작 · 로봇 기준 (X 앞, Y 왼쪽, Z 위, cm)</div>
+
+    <h2>모드</h2>
+    <div>시뮬레이션 <span class="pill ok">동작 중</span></div>
+    <div style="margin-top:6px">실제 로봇 <span id="robotState" class="pill off">연결 안 됨</span></div>
+    <label class="toggle"><input type="checkbox" id="sendReal" disabled> 실제 로봇에 보내기</label>
+    <div id="realNote" class="sub" style="display:none">실제 로봇 모드: 관절은 실측한 전 범위(0~180°)까지 움직입니다. 테이블이나 물체에 실제로 닿으면 서버가 그 자리에서 멈추고 페이지도 실제 위치로 맞춥니다 — 반대 방향으로 움직이면 다시 풀립니다.</div>
+    <label class="toggle"><input type="checkbox" id="autoPitch" checked> 자동 기울기 (닿지 않으면 기울기를 자동 조정) <kbd>P</kbd></label>
+    <div style="margin-top:6px">그리퍼 각도 <span id="lockState" class="pill off"></span> <span class="sub">버튼·키를 누르는 동안 손목(서보 4)만 회전</span></div>
+    <div class="row" style="margin-top:6px">
+      <button id="btnLevel">수평 <kbd>R</kbd></button>
+      <button id="btnDown">수직 <kbd>F</kbd></button>
+    </div>
+
+    <h2>목표 (그리퍼 끝)</h2>
+    <div class="grid">
+      <div class="cell"><div class="k">X 앞</div><div class="v" id="tx"></div></div>
+      <div class="cell"><div class="k">Y 왼쪽</div><div class="v" id="ty"></div></div>
+      <div class="cell"><div class="k">Z 높이</div><div class="v" id="tz"></div></div>
+      <div class="cell"><div class="k">기울기 (아래 +)</div><div class="v" id="tp"></div></div>
+      <div class="cell"><div class="k">손목 회전</div><div class="v" id="tr"></div></div>
+      <div class="cell"><div class="k">그리퍼</div><div class="v" id="tg"></div></div>
+    </div>
+
+    <div id="recPanel" style="display:none">
+      <h2>데이터 녹화 <span class="sub">이미지 2장 + 서보 각도, 15fps</span></h2>
+      <input id="recTask" type="text" placeholder="작업 이름 (예: 캔 집어서 담배갑 위에 놓기)"
+             style="width:100%;padding:7px 8px;border-radius:6px;border:1px solid var(--line);background:var(--key);color:var(--text);font:inherit">
+      <div class="row" style="margin-top:8px;align-items:center">
+        <button id="btnRec" class="danger">● 녹화 시작 <kbd>Enter</kbd></button>
+        <span id="recBadge" class="pill off">대기</span>
+      </div>
+      <div id="recLabel" class="row" style="margin-top:8px;display:none">
+        <span class="sub" style="align-self:center">방금 에피소드:</span>
+        <button data-r="success" class="primary">성공</button>
+        <button data-r="fail">실패</button>
+        <button data-r="discard" class="danger">삭제</button>
+      </div>
+      <div id="recInfo" class="sub" style="margin-top:6px"></div>
+    </div>
+
+    <h2>저장 자세</h2>
+    <div id="savedInfo"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnSave">현재 자세 저장 <kbd>Q</kbd></button>
+      <button id="btnGo" class="primary">IK 진행 <kbd>E</kbd></button>
+    </div>
+    <div id="autoStatus" class="sub" style="margin-top:6px"></div>
+    <div id="autoBar"><i></i></div>
+
+    <h2>서보 각도</h2>
+    <div id="servos"></div>
+
+    <h2>속도 <span class="sub">숫자 1~5</span></h2>
+    <div class="speed" id="speed"></div>
+
+    <h2>조작 키</h2>
+    <table class="keys">
+      <tr><td><kbd data-k="KeyW">W</kbd><kbd data-k="KeyS">S</kbd></td><td>앞 / 뒤 (X)</td></tr>
+      <tr><td><kbd data-k="KeyA">A</kbd><kbd data-k="KeyD">D</kbd></td><td>왼쪽 / 오른쪽 (Y)</td></tr>
+      <tr><td><kbd data-k="ArrowUp">↑</kbd><kbd data-k="ArrowDown">↓</kbd></td><td>위 / 아래 (Z)</td></tr>
+      <tr><td><kbd data-k="ArrowLeft">←</kbd><kbd data-k="ArrowRight">→</kbd></td><td>손목 회전</td></tr>
+      <tr><td><kbd data-k="KeyR">R</kbd><kbd data-k="KeyT">T</kbd></td><td>손목 들기 (손목만 회전 · 서보 한계까지)</td></tr>
+      <tr><td><kbd data-k="KeyF">F</kbd><kbd data-k="KeyG">G</kbd></td><td>손목 숙이기 (손목만 회전 · 서보 한계까지)</td></tr>
+      <tr><td><kbd data-k="Space">Space</kbd></td><td>그리퍼 열기 / 닫기</td></tr>
+      <tr><td><kbd>I</kbd></td><td>초기 자세 (전원 켤 때의 접힌 자세)</td></tr>
+      <tr><td><kbd>H</kbd></td><td>홈 자세 (작업 시작 자세)</td></tr>
+      <tr><td><kbd>Q</kbd></td><td>현재 각도 저장</td></tr>
+      <tr><td><kbd>E</kbd></td><td>IK 진행: 저장된 각도로 자동 이동</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>정지 (자동 이동도 멈춤)</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>데이터 녹화 시작 / 정지</td></tr>
+    </table>
+    <div class="row" style="margin-top:10px">
+      <button id="btnInit">초기 자세 <kbd>I</kbd></button>
+      <button id="btnHome">홈 자세 <kbd>H</kbd></button>
+      <button id="btnStop" class="danger">정지 <kbd>Esc</kbd></button>
+    </div>
+    <div class="sub" style="margin-top:8px">Z/X(손목 회전)도 그대로 동작합니다. 한글 입력 상태여도 키가 동작하고, 창 밖을 클릭하면 안전을 위해 모든 키가 풀립니다.</div>
+
+    <div id="cams">
+      <h2>카메라</h2>
+      <img id="camExt" alt="외부 카메라">
+      <img id="camWrist" alt="손목 카메라">
+    </div>
+  </aside>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+"use strict";
+/* ---------- DOFBOT kinematics: same model as armctl.py ---------- */
+const H = 12.5, L1 = 8.285, L2 = 8.285, L3 = 18.4;          // cm
+const LIM = [null, [0, 180], [0, 180], [0, 180], [0, 180], [0, 270], [20, 180]];
+// measured on the real arm (2026-11-16): moves freely up to ~178°, the fingers meet at ~179°
+// (at 180° the servo stops 1.2° short). 178 = fully closed without the fingers pressing.
+const GRIP_OPEN = 30, GRIP_CLOSED = 178;
+// Joint ranges: measured on the real arm (2026-11-16), servos 1-4 sweep the whole 0..180 freely.
+// The table is model z = 0. At long reach the real arm sags below this model, so the real fingertip
+// touches the table earlier; that limit is found by the server's contact detection (it holds the arm
+// and the page snaps back to the measured pose), not by a fixed margin here.
+const MIN_TIP_Z = 0.0, MIN_JOINT_Z = 1.5, MIN_R = 8.0;
+// lowest allowed fingertip height at reach r. If the arm already sits below it (placed there for
+// calibration, or the real-robot limits were just switched on), `lowFloor` remembers that height:
+// the arm may stay there or go up, never lower. lowFloor only ever rises, and is dropped once the
+// arm is back above the normal floor.
+let lowFloor = null;
+const baseTipFloor = (r) => MIN_TIP_Z;
+function minTipZ(r) {
+  const base = baseTipFloor(r);
+  return lowFloor === null ? base : Math.min(base, lowFloor);
+}
+function updateLowFloor() {
+  const f = fk(state.cmd[1], state.cmd[2], state.cmd[3]);
+  const base = baseTipFloor(f.tip[0]), z = f.tip[1] - 0.01;
+  if (lowFloor === null) { if (z < base - 0.02) lowFloor = Math.max(0.3, z); }   // arm found below the floor
+  else if (z >= base) lowFloor = null;                                      // back above: normal floor
+  else lowFloor = Math.max(lowFloor, z);                                    // ratchet up only
+}
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const HOME = { x: 18, y: 0, z: 16, pitch: 28, roll: 90, grip: GRIP_OPEN };
+
+function fk(s2, s3, s4) {
+  const p1 = (90 - s2) * D2R, p2 = p1 + (90 - s3) * D2R, p3 = p2 + (90 - s4) * D2R;
+  const elbow = [L1 * Math.sin(p1), H + L1 * Math.cos(p1)];
+  const wrist = [elbow[0] + L2 * Math.sin(p2), elbow[1] + L2 * Math.cos(p2)];
+  const tip = [wrist[0] + L3 * Math.sin(p3), wrist[1] + L3 * Math.cos(p3)];
+  return { elbow, wrist, tip, pitch: p3 * R2D - 90 };
+}
+
+function ik(r, z, pitch) {            // returns [s2, s3, s4] or null
+  const p3 = (90 + pitch) * D2R;
+  const rw = r - L3 * Math.sin(p3), zw = z - H - L3 * Math.cos(p3);
+  const c = (rw * rw + zw * zw - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+  if (Math.abs(c) > 1) return null;
+  const q3 = Math.acos(c);                                        // elbow-up
+  const p1 = Math.atan2(rw, zw) - Math.atan2(L2 * Math.sin(q3), L1 + L2 * Math.cos(q3));
+  const q4 = p3 - p1 - q3;
+  const s = [90 - p1 * R2D, 90 - q3 * R2D, 90 - q4 * R2D];
+  for (let i = 0; i < 3; i++) if (s[i] < LIM[i + 2][0] || s[i] > LIM[i + 2][1]) return null;
+  const f = fk(s[0], s[1], s[2]);
+  if (f.elbow[1] < MIN_JOINT_Z || f.wrist[1] < MIN_JOINT_Z || f.tip[1] < minTipZ(f.tip[0])) return null;
+  return s;
+}
+
+/* Range of gripper pitch that is reachable at (r, z): the reachable segment closest to `near`,
+   with edges refined by bisection so the result changes continuously as (r, z) moves. */
+const PITCH_MIN = -60, PITCH_MAX = 90, PITCH_MARGIN = 3;
+function pitchWindow(r, z, near) {
+  const ok = (p) => !!ik(r, z, p);
+  let best = null, start = null;
+  for (let p = PITCH_MIN; p <= PITCH_MAX; p += 1) {
+    const f = ok(p);
+    if (f && start === null) start = p;
+    if (start !== null && (!f || p === PITCH_MAX)) {
+      const end = f ? p : p - 1;
+      const dist = near < start ? start - near : near > end ? near - end : 0;
+      if (!best || dist < best.dist) best = { lo: start, hi: end, dist };
+      start = null;
+    }
+  }
+  if (!best) return ok(near) ? { lo: near, hi: near } : null;
+  const refine = (inside, outside) => {
+    for (let i = 0; i < 14; i++) { const m = (inside + outside) / 2; if (ok(m)) inside = m; else outside = m; }
+    return inside;
+  };
+  return { lo: best.lo > PITCH_MIN ? refine(best.lo, best.lo - 1) : best.lo,
+           hi: best.hi < PITCH_MAX ? refine(best.hi, best.hi + 1) : best.hi };
+}
+
+/* target (x,y,z,pitch) -> six servo angles, or null.
+   With autoPitch the pitch is kept unless it gets within PITCH_MARGIN of the reachable edge;
+   then it is moved continuously (no 1-degree jumps, which made the joints zig-zag). */
+const PITCH_EASE = 0.6;     // deg per call: how fast the margin is restored, so it never jumps
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// easeScale shrinks the pitch change together with the move step when joints would move too fast.
+function solve(t, autoPitch, margin = PITCH_MARGIN, easeScale = 1) {
+  const r = Math.hypot(t.x, t.y);
+  if (r < MIN_R) return null;
+  const s1 = 90 + Math.atan2(t.y, t.x) * R2D;
+  if (s1 < LIM[1][0] || s1 > LIM[1][1]) return null;
+  let pitch = t.pitch;
+  if (autoPitch) {
+    const w = pitchWindow(r, t.z, t.pitch);
+    if (!w) return null;
+    const m = Math.min(margin, (w.hi - w.lo) / 2), want = clamp(t.pitch, w.lo + m, w.hi - m);
+    const ease = PITCH_EASE * easeScale;
+    // must stay inside the reachable window; the extra margin is approached gradually
+    pitch = clamp(t.pitch + clamp(want - t.pitch, -ease, ease), w.lo, w.hi);
+  }
+  const s = ik(r, t.z, pitch);
+  return s ? { servos: [s1, s[0], s[1], s[2], t.roll, t.grip], pitch } : null;
+}
+
+/* ---------- state ---------- */
+const state = {
+  target: { ...HOME },
+  cmd: null,                 // commanded servos [s1..s6]
+  sim: null,                 // simulated servos (follow cmd at servo speed)
+  keys: new Set(),
+  speed: 3,
+  auto: null,                // running automatic move (IK path or joint interpolation)
+  saved: null,               // saved pose {servos, at}
+  autoPitch: true,
+};
+const SPEED_LIN = [0, 1, 2, 4, 6, 9];          // cm/s
+const SPEED_ANG = [0, 10, 20, 35, 50, 70];     // deg/s
+const SERVO_RATE = 180;                        // deg/s, simulated servo speed
+
+{
+  const s = solve(state.target, true);
+  state.target.pitch = s.pitch; state.cmd = s.servos.slice(); state.sim = s.servos.slice();
+}
+
+/* ---------- three.js scene ---------- */
+const view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f1216);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 500);
+camera.position.set(-38, 42, 48);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(14, 8, 0);
+controls.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(-20, 60, 30); scene.add(sun);
+
+// robot frame (x fwd, y left, z up)  ->  three (x, y up, z): (x, z, -y)
+const R3 = (x, y, z) => new THREE.Vector3(x, z, -y);
+
+// table + grid (5 cm) + reach rings
+const table = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshLambertMaterial({ color: 0xd9dde2 }));
+table.rotation.x = -Math.PI / 2; table.position.set(15, -0.02, 0); scene.add(table);
+const grid = new THREE.GridHelper(90, 18, 0x9aa3ad, 0xb8c0c8); grid.position.set(15, 0.01, 0); scene.add(grid);
+for (const r of [10, 20, 30]) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.08, r + 0.08, 96), new THREE.MeshBasicMaterial({ color: 0x6b7480, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; scene.add(ring);
+}
+const axisArrow = (dir, color) => scene.add(new THREE.ArrowHelper(dir, new THREE.Vector3(0, 0.05, 0), 8, color, 1.5, 1));
+axisArrow(R3(1, 0, 0).normalize(), 0xe5604f);   // X forward
+axisArrow(R3(0, 1, 0).normalize(), 0x3fb68b);   // Y left
+axisArrow(R3(0, 0, 1).normalize(), 0x4f8fe5);   // Z up
+
+const matGreen = new THREE.MeshLambertMaterial({ color: 0x2f9e5b });
+const matBlack = new THREE.MeshLambertMaterial({ color: 0x22262c });
+const matGrey = new THREE.MeshLambertMaterial({ color: 0x8a939e });
+function box(w, h, d, mat, y) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.y = y; return m; }
+
+// base plate + turntable
+const plate = new THREE.Mesh(new THREE.BoxGeometry(14, 1, 30), matBlack); plate.position.set(4, 0.5, 6); scene.add(plate);
+const yawG = new THREE.Group(); scene.add(yawG);
+const turn = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 9, 40), matGreen); turn.position.y = 5; yawG.add(turn);
+const shoulderBlock = box(4, 4, 6, matBlack, H); yawG.add(shoulderBlock);
+// planar chain; each joint rotates about its local z (rotating +y toward +x = negative angle)
+const j2 = new THREE.Group(); j2.position.y = H; yawG.add(j2);
+j2.add(box(3.6, L1, 4.4, matGreen, L1 / 2));
+const j3 = new THREE.Group(); j3.position.y = L1; j2.add(j3);
+j3.add(box(3.2, L2, 4.0, matGreen, L2 / 2));
+j3.add(new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 5, 20), matBlack).rotateX(Math.PI / 2));
+const j4 = new THREE.Group(); j4.position.y = L2; j3.add(j4);
+j4.add(new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 4.6, 20), matBlack).rotateX(Math.PI / 2));
+const rollG = new THREE.Group(); j4.add(rollG);              // wrist roll about gripper axis (local y)
+rollG.add(box(3.4, 7, 4.2, matBlack, 4.5));                 // wrist servo + palm
+rollG.add(box(5.6, 1.2, 1.2, matGrey, L3 - 6.2));           // finger crossbar
+const fingerL = box(0.9, 5.2, 1.6, matBlack, L3 - 2.6); rollG.add(fingerL);
+const fingerR = box(0.9, 5.2, 1.6, matBlack, L3 - 2.6); rollG.add(fingerR);
+const cam = box(1.6, 1.6, 2.6, new THREE.MeshLambertMaterial({ color: 0x4f8fe5 }), L3 - 8);
+cam.position.x = -5; rollG.add(cam);                        // wrist camera: 8 cm behind tip, 5 cm above
+
+// target ghost + tip trail
+const ghost = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe5a13a, wireframe: true }));
+scene.add(ghost);
+const TRAIL_N = 400;
+const trailGeom = new THREE.BufferGeometry();
+trailGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+trailGeom.setDrawRange(0, 0);
+scene.add(new THREE.Line(trailGeom, new THREE.LineBasicMaterial({ color: 0xe5a13a })));
+let trailCount = 0;
+const tipShadow = new THREE.Mesh(new THREE.CircleGeometry(0.8, 20), new THREE.MeshBasicMaterial({ color: 0x333a44, transparent: true, opacity: 0.5 }));
+tipShadow.rotation.x = -Math.PI / 2; scene.add(tipShadow);
+
+function gripGap(s6) { return Math.max(0, Math.min(6, 6 - (s6 - GRIP_OPEN) * (6 / (GRIP_CLOSED - GRIP_OPEN)))); }
+
+function applyPose(s) {
+  yawG.rotation.y = (s[0] - 90) * D2R;
+  j2.rotation.z = -(90 - s[1]) * D2R;
+  j3.rotation.z = -(90 - s[2]) * D2R;
+  j4.rotation.z = -(90 - s[3]) * D2R;
+  rollG.rotation.y = (s[4] - 90) * D2R;
+  const g = gripGap(s[5]) / 2 + 0.45;
+  fingerL.position.z = g; fingerR.position.z = -g;
+}
+
+function tipWorld(s) {
+  const f = fk(s[1], s[2], s[3]), yaw = (s[0] - 90) * D2R;
+  return { x: f.tip[0] * Math.cos(yaw), y: f.tip[0] * Math.sin(yaw), z: f.tip[1], pitch: f.pitch };
+}
+
+/* ---------- UI ---------- */
+const $ = (id) => document.getElementById(id);
+const SERVO_NAMES = ["1 베이스", "2 어깨", "3 팔꿈치", "4 손목상하", "5 손목회전", "6 그리퍼"];
+$("servos").innerHTML = SERVO_NAMES.map((n, i) =>
+  `<div class="servo"><span>${n}</span><span class="bar"><i id="sb${i}"></i></span><span class="num" id="sv${i}"></span></div>`).join("");
+$("speed").innerHTML = [1, 2, 3, 4, 5].map((n) => `<span data-s="${n}">${n}</span>`).join("");
+let msgTimer = 0;
+function flash(text, kind) {
+  const m = $("msg"); m.textContent = text; m.classList.toggle("info", kind === "info"); m.classList.add("show");
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove("show"), kind === "info" ? 1600 : 900);
+}
+function renderSaved() {
+  const s = state.saved;
+  if (!s) { $("savedInfo").innerHTML = '<span class="sub">없음 · <kbd>Q</kbd>로 현재 자세 저장</span>'; return; }
+  const t = targetFromServos(s.servos);
+  $("savedInfo").innerHTML =
+    `<div>서보 <b>${s.servos.map((v) => Math.round(v)).join(", ")}</b></div>` +
+    `<div class="sub">끝 X ${t.x.toFixed(1)} · Y ${t.y.toFixed(1)} · Z ${t.z.toFixed(1)} cm · 기울기 ${t.pitch.toFixed(0)}° · ${s.at} 저장</div>`;
+}
+
+function renderUI() {
+  const t = state.target, s = state.sim, a = state.auto;
+  $("autoStatus").textContent = a ? `${a.label}(으)로 이동 중 · ${a.mode === "ik" ? "IK 직선 경로" : "관절 보간"} · 키를 누르면 멈춤` : "";
+  $("autoBar").style.display = a ? "block" : "none";
+  const gp = fk(s[1], s[2], s[3]).pitch, le = $("lockState");
+  const gtxt = Math.abs(gp) < 0.5 ? "수평 (0°)" : Math.abs(gp - 90) < 0.5 ? "수직 (90°)"
+             : gp < 0 ? `${(-gp).toFixed(0)}° 위로` : `${gp.toFixed(0)}° 아래로`;
+  if (le.textContent !== gtxt) le.textContent = gtxt;
+  le.className = "pill " + (Math.abs(gp) < 0.5 || Math.abs(gp - 90) < 0.5 ? "ok" : "off");
+  if (a) $("autoBar").firstElementChild.style.width = (Math.min(1, a.t / a.dur) * 100).toFixed(0) + "%";
+  $("tx").textContent = t.x.toFixed(1); $("ty").textContent = t.y.toFixed(1); $("tz").textContent = t.z.toFixed(1);
+  $("tp").textContent = t.pitch.toFixed(0) + "°"; $("tr").textContent = t.roll.toFixed(0) + "°";
+  $("tg").textContent = t.grip <= (GRIP_OPEN + GRIP_CLOSED) / 2 ? "열림" : "닫힘";
+  for (let i = 0; i < 6; i++) {
+    const [lo, hi] = LIM[i + 1];
+    $("sb" + i).style.width = ((s[i] - lo) / (hi - lo) * 100).toFixed(1) + "%";
+    $("sv" + i).textContent = Math.round(s[i]);
+  }
+  const tw = tipWorld(s);
+  $("hudTip").textContent = `X ${tw.x.toFixed(1)}  Y ${tw.y.toFixed(1)}  Z ${tw.z.toFixed(1)} cm`;
+  document.querySelectorAll("#speed span").forEach((e) => e.classList.toggle("on", +e.dataset.s === state.speed));
+  document.querySelectorAll("kbd[data-k]").forEach((e) => e.classList.toggle("on", state.keys.has(e.dataset.k)));
+}
+
+/* ---------- keyboard ---------- */
+const MOVE_KEYS = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyT", "KeyG", "KeyZ", "KeyX", "KeyR", "KeyF",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type === "text") {
+    // typing the task name: keys go to the text box, not the arm; Enter/Escape leave the box
+    if (e.code === "Enter" || e.code === "Escape") e.target.blur();
+    return;
+  }
+  if (e.target.tagName === "INPUT") e.target.blur();
+  const k = e.code;
+  if ((k === "Enter" || k === "NumpadEnter") && !e.repeat) { e.preventDefault(); rec.toggle(); return; }
+  if (MOVE_KEYS.includes(k)) {
+    e.preventDefault();
+    if (state.auto) { state.auto = null; flash("자동 이동을 멈췄습니다", "info"); }
+    state.keys.add(k);
+  }
+  else if (k === "Space") { e.preventDefault(); if (!e.repeat) toggleGrip(); }
+  else if (e.repeat) return;
+  else if (k === "KeyH") goHome();
+  else if (k === "KeyI") goInitial();
+  else if (k === "KeyQ") saveCurrent();
+  else if (k === "KeyE") goSaved();
+  else if (k === "Escape") stopAll();
+  else if (k === "KeyP") { state.autoPitch = !state.autoPitch; $("autoPitch").checked = state.autoPitch; }
+  else if (/^Digit[1-5]$/.test(k)) state.speed = +k.slice(5);
+});
+window.addEventListener("keyup", (e) => state.keys.delete(e.code));
+window.addEventListener("blur", () => state.keys.clear());
+document.addEventListener("visibilitychange", () => { if (document.hidden) state.keys.clear(); });
+$("btnHome").onclick = goHome;
+$("btnInit").onclick = goInitial;
+$("btnSave").onclick = saveCurrent;
+$("btnGo").onclick = goSaved;
+$("btnStop").onclick = stopAll;
+// on-screen buttons behave like the keys: the wrist moves only while the button is held
+function holdButton(el, code) {
+  const down = (e) => { e.preventDefault(); if (state.auto) state.auto = null; state.keys.add(code); };
+  const up = () => state.keys.delete(code);
+  el.addEventListener("pointerdown", down);
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(ev, up);
+}
+holdButton($("btnLevel"), "KeyR");
+holdButton($("btnDown"), "KeyF");
+$("autoPitch").onchange = (e) => { state.autoPitch = e.target.checked; };
+document.querySelectorAll("#speed span").forEach((e) => e.onclick = () => { state.speed = +e.dataset.s; });
+
+/* ---------- wrist-only moves: only servo 4 turns, every other joint stays where it is ----------
+   gripper pitch (deg below level) = (90 - s2) + (90 - s3) - s4, so for a wanted pitch P:
+   s4 = 180 - s2 - s3 - P. The fingertip swings on an arc around the wrist. */
+const wristFor = (s, P) => 180 - s[1] - s[2] - P;
+// furthest servo-4 angle toward `goal` that keeps joint limits and the fingertip above the table
+function wristReach(s, goal) {
+  const g = clamp(goal, LIM[4][0], LIM[4][1]), dir = Math.sign(g - s[3]);
+  let best = s[3];
+  for (let a = s[3]; dir !== 0 && (dir > 0 ? a <= g : a >= g); a += dir * 0.25) {
+    const t = s.slice(); t[3] = a;
+    if (!poseOK(t)) break;
+    best = a;
+  }
+  if (dir !== 0) { const t = s.slice(); t[3] = g; if (poseOK(t)) best = g; }
+  return best;
+}
+function reasonFor(s, want) {
+  // the wrist bends at most 90° either way from the forearm (servo 4: 0..180)
+  if (want < LIM[4][0]) return "손목은 팔뚝 기준 90°까지만 꺾임 · 팔을 더 앞으로 뻗거나 내려서 팔뚝을 눕히면 가능";
+  if (want > LIM[4][1]) return "손목은 팔뚝 기준 90°까지만 꺾임 · 팔을 들어서 팔뚝을 세우면 가능";
+  return "그리퍼 끝이 테이블에 닿음 · 위로 올린 뒤 다시 시도";
+}
+// R/T (lift) and F/G (point down) held: turn only servo 4, continuously, all the way to the
+// servo's range (0..180) or until the fingertip would touch the table
+function wristJog(dir, dt) {
+  const s = state.cmd.slice();
+  const want = s[3] + dir * SPEED_ANG[state.speed] * dt, got = wristReach(s, want);
+  if (Math.abs(got - s[3]) < 1e-6) {
+    flash(want < LIM[4][0] || want > LIM[4][1] ? "손목 서보 한계(0~180°)에 도달했습니다"
+                                              : "그리퍼 끝이 테이블에 닿아서 더 숙일 수 없습니다");
+    return;
+  }
+  s[3] = got;
+  state.cmd = s;
+  state.target = targetFromServos(s);
+}
+
+function toggleGrip() {
+  if (state.auto) return;
+  const t = { ...state.target, grip: state.target.grip > (GRIP_OPEN + GRIP_CLOSED) / 2 ? GRIP_OPEN : GRIP_CLOSED };
+  const s = solve(t, state.autoPitch);
+  if (s) { state.target = t; state.cmd = s.servos; }
+}
+
+/* ---------- saved pose + automatic moves ---------- */
+const REST = [90, 150, 0, 1, 89, 30];        // initial pose: the folded pose the arm takes at power-on
+const SAVE_KEY = "dofbot.savedPose";
+
+function targetFromServos(s) {
+  const tw = tipWorld(s);
+  return { x: tw.x, y: tw.y, z: tw.z, pitch: tw.pitch, roll: s[4], grip: s[5] };
+}
+function poseOK(s) {
+  for (let i = 0; i < 6; i++) if (s[i] < LIM[i + 1][0] || s[i] > LIM[i + 1][1]) return false;
+  const f = fk(s[1], s[2], s[3]);
+  return f.elbow[1] >= MIN_JOINT_Z && f.wrist[1] >= MIN_JOINT_Z && f.tip[1] >= minTipZ(f.tip[0]);
+}
+const lerp = (a, b, u) => a + (b - a) * u;
+function lerpTarget(a, b, u) {
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), z: lerp(a.z, b.z, u),
+           pitch: lerp(a.pitch, b.pitch, u), roll: lerp(a.roll, b.roll, u), grip: a.grip };
+}
+// for automatic paths: keep the interpolated pitch, only clamp it into the reachable window
+// (no margin), so the solution is continuous along the whole path
+const solveAny = (t) => solve(t, true, 0);
+
+function loadSaved() {
+  try { const v = JSON.parse(localStorage.getItem(SAVE_KEY)); return v && v.servos && v.servos.length === 6 ? v : null; }
+  catch (e) { return null; }
+}
+function saveCurrent() {
+  if (state.auto) return;
+  state.saved = { servos: state.cmd.map((v) => Math.round(v * 10) / 10), at: new Date().toLocaleTimeString("ko-KR") };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state.saved)); } catch (e) { /* storage blocked: keep in memory */ }
+  renderSaved();
+  flash("현재 자세를 저장했습니다", "info");
+}
+
+// IK move: straight line in Cartesian space, IK solved at every step; joint interpolation if the line is blocked
+function startIK(goalServos, label) {
+  state.keys.clear();
+  const from = { ...state.target }, goal = targetFromServos(goalServos);
+  let clear = true;
+  for (let k = 1; k <= 50 && clear; k++) if (!solveAny(lerpTarget(from, goal, k / 50))) clear = false;
+  if (!clear) return startJoint(goalServos, label, "직선 경로가 막혀서 관절 보간으로 이동합니다");
+  const lin = SPEED_LIN[state.speed], ang = SPEED_ANG[state.speed];
+  const dist = Math.hypot(goal.x - from.x, goal.y - from.y, goal.z - from.z);
+  const dang = Math.max(Math.abs(goal.pitch - from.pitch), Math.abs(goal.roll - from.roll));
+  state.auto = { mode: "ik", from, goal, goalServos: goalServos.slice(), t: 0,
+                 dur: Math.max(0.4, dist / lin, dang / ang), label };
+}
+function startJoint(goalServos, label, note) {
+  state.keys.clear();
+  const fromS = state.cmd.slice();
+  for (let k = 1; k <= 50; k++) {
+    const s = fromS.map((v, i) => lerp(v, goalServos[i], k / 50));
+    if (!poseOK(s)) { flash("경로가 테이블 아래를 지나가서 이동할 수 없습니다"); return; }
+  }
+  const maxd = Math.max(...fromS.slice(0, 5).map((v, i) => Math.abs(goalServos[i] - v)));
+  state.auto = { mode: "joint", fromS, goalServos: goalServos.slice(), t: 0,
+                 // ease-in/out peaks at 1.5x the average speed, so keep that peak under MAX_JOINT_RATE
+                 dur: Math.max(0.4, maxd / (SPEED_ANG[state.speed] * 1.5), 1.6 * maxd / MAX_JOINT_RATE), label };
+  if (note) flash(note, "info");
+}
+function stepAuto(dt) {
+  const a = state.auto, lim = MAX_JOINT_RATE * dt, t0 = a.t;
+  a.t += dt;
+  const ease = (tt) => { const u = Math.min(1, tt / a.dur); return u * u * (3 - 2 * u); };   // ease in / out
+  if (a.t >= a.dur) {
+    // land exactly on the saved angles; if that is still a big step away (the path's auto-pitch
+    // can end a few degrees off), finish with a short joint move instead of snapping
+    const jump = jointJump(a.goalServos);
+    if (a.mode === "ik" && jump > lim) {
+      state.auto = { mode: "joint", fromS: state.cmd.slice(), goalServos: a.goalServos, t: 0,
+                     dur: Math.max(0.2, 1.6 * jump / MAX_JOINT_RATE), label: a.label };
+      return;
+    }
+    state.cmd = a.goalServos.slice(); state.target = targetFromServos(a.goalServos);
+    state.auto = null; flash(a.label + " 도착", "info"); return;
+  }
+  if (a.mode === "ik") {
+    let t = lerpTarget(a.from, a.goal, ease(a.t)), s = solveAny(t);
+    if (!s) { state.auto = null; startJoint(a.goalServos, a.label, "경로 중간이 막혀서 관절 보간으로 전환합니다"); return; }
+    // slow down along the path instead of letting a joint jump (halve the time step until it fits)
+    for (let inc = dt / 2; jointJump(s.servos) > lim && inc > dt / 64; inc /= 2) {
+      a.t = t0 + inc;
+      const t2 = lerpTarget(a.from, a.goal, ease(a.t)), s2 = solveAny(t2);
+      if (s2) { t = t2; s = s2; }
+    }
+    t.pitch = s.pitch; state.target = t; state.cmd = s.servos;
+  } else {
+    const s = a.fromS.map((v, i) => (i < 5 ? lerp(v, a.goalServos[i], ease(a.t)) : v));
+    state.cmd = s; state.target = targetFromServos(s);
+  }
+}
+function goSaved() {
+  if (state.auto) return;
+  if (!state.saved) { flash("저장된 자세가 없습니다 (Q로 저장)"); return; }
+  startIK(state.saved.servos, "저장 자세");
+}
+function goHome() {
+  if (state.auto) return;
+  const s = solve({ ...HOME, grip: state.target.grip }, true);
+  if (s) startIK(s.servos, "홈 자세");
+}
+function goInitial() {
+  if (state.auto) return;
+  startJoint(REST, "초기 자세");
+}
+function stopAll() {
+  state.keys.clear(); state.auto = null;
+  // hold where the (simulated) arm actually is now
+  const tw = tipWorld(state.sim);
+  state.target = { x: tw.x, y: tw.y, z: tw.z, pitch: tw.pitch, roll: state.sim[4], grip: state.target.grip };
+  state.cmd = state.sim.slice(0, 5).concat([state.target.grip]);
+  real.stop();
+}
+
+/* ---------- motion ---------- */
+// [keys for +, keys for -, axis, kind, limit message]
+const AXES = [
+  [["KeyW"], ["KeyS"], "x", "lin", "앞쪽 한계"], [["KeyA"], ["KeyD"], "y", "lin", "좌우 한계"],
+  [["ArrowUp"], ["ArrowDown"], "z", "lin", "높이 한계"], [["KeyT"], ["KeyG"], "pitch", "ang", "기울기 한계"],
+  [["ArrowRight", "KeyX"], ["ArrowLeft", "KeyZ"], "roll", "ang", "손목 회전 한계"],
+];
+const held = (codes) => codes.some((c) => state.keys.has(c));
+const MAX_JOINT_RATE = 150;                                   // deg/s for servos 1-4
+const jointJump = (s, ref = state.cmd) => Math.max(...[0, 1, 2, 3].map((i) => Math.abs(s[i] - ref[i])));
+function step(dt) {
+  const tickStart = state.cmd.slice();        // joint-speed budget is shared by all keys held this tick
+  updateLowFloor();
+  if (state.auto) stepAuto(dt);
+  else {
+    // all held keys form ONE move per tick (solving axes one after another made the elbow zig-zag
+    // when several keys were held)
+    const delta = { x: 0, y: 0, z: 0, roll: 0 }, labels = {};
+    let wristDir = 0;
+    for (const [kp, km, axis, kind, label] of AXES) {
+      const dir = (held(kp) ? 1 : 0) - (held(km) ? 1 : 0);
+      if (!dir) continue;
+      if (axis === "pitch") { wristDir = dir; continue; }      // T/G: wrist servo only (below)
+      delta[axis] += (kind === "lin" ? SPEED_LIN : SPEED_ANG)[state.speed] * dir * dt;
+      labels[axis] = label;
+    }
+    const axes = Object.keys(labels);
+    // near reach limits a small tip move can need a big joint move: shrink the step until no joint
+    // moves faster than MAX_JOINT_RATE, instead of letting the arm jump
+    const tryMove = (dl) => {
+      for (const f of [1, 0.5, 0.25, 0.125]) {
+        const t = { ...state.target };
+        for (const k in dl) t[k] += dl[k] * f;
+        t.roll = clamp(t.roll, LIM[5][0], LIM[5][1]);
+        const s = solve(t, state.autoPitch, PITCH_MARGIN, f);
+        if (!s || jointJump(s.servos, tickStart) > MAX_JOINT_RATE * dt) continue;
+        t.pitch = s.pitch; state.target = t; state.cmd = s.servos;
+        return true;
+      }
+      return false;
+    };
+    if (axes.length && !tryMove(delta)) {
+      // blocked as a whole: let each axis move on its own so the arm can slide along a limit
+      let blocked = null;
+      for (const k of axes) {
+        const dl = { x: 0, y: 0, z: 0, roll: 0, [k]: delta[k] };
+        if (!tryMove(dl) && !blocked) blocked = labels[k];
+      }
+      if (blocked) flash(blocked + ": 더 갈 수 없습니다");
+    }
+    // T lifts the gripper (servo 4 up), G points it down (servo 4 down); nothing else moves
+    if (wristDir) wristJog(wristDir, dt);
+    // R / F held: same continuous wrist move (R = lift, F = point down)
+    else if (state.keys.has("KeyR") && !state.keys.has("KeyF")) wristJog(+1, dt);
+    else if (state.keys.has("KeyF") && !state.keys.has("KeyR")) wristJog(-1, dt);
+  }
+  // simulated servos follow the command at a limited speed
+  for (let i = 0; i < 6; i++) {
+    const d = state.cmd[i] - state.sim[i], m = SERVO_RATE * dt;
+    state.sim[i] = Math.abs(d) <= m ? state.cmd[i] : state.sim[i] + Math.sign(d) * m;
+  }
+}
+
+/* ---------- real robot link (only when this page is served by teleop_server.py) ---------- */
+const real = {
+  available: false, enabled: false, lastSent: null, lastT: 0, busy: false,
+  async probe() {
+    if (!location.protocol.startsWith("http")) return;
+    try {
+      const r = await fetch("/api/servos", { cache: "no-store" });
+      if (!r.ok) throw 0;
+      const j = await r.json();
+      this.available = true; $("sendReal").disabled = false;
+      setRobotState(j.dry_run ? "모의 서버 연결됨" : "연결됨 (꺼진 상태: 전송 안 함)", "ok");
+      const host = location.hostname;
+      if (j.dry_run || host === "localhost" || host === "127.0.0.1") return;   // no cameras next to a test server
+      $("camExt").src = `http://${host}:8090/external.mjpg`; $("camWrist").src = `http://${host}:8090/wrist.mjpg`;
+      $("camExt").onload = () => ($("cams").style.display = "block");
+    } catch (e) { setRobotState("서버 없음 (시뮬레이션만)", "off"); }
+  },
+  async enable(on) {
+    if (on) {
+      // start from where the real arm actually is, so it does not jump
+      const r = await fetch("/api/servos", { cache: "no-store" }); const j = await r.json();
+      if (!j.servos || j.servos.some((v) => v == null)) { setRobotState("서보 읽기 실패", "bad"); $("sendReal").checked = false; return; }
+      state.keys.clear();
+      this.syncTo(j.servos);
+    }
+    this.enabled = on;
+    lowFloor = null; updateLowFloor();          // if the real arm already sits low, start from there
+    $("realNote").style.display = on ? "block" : "none";
+    setRobotState(on ? "전송 중" : "연결됨 (전송 안 함)", on ? "ok" : "off");
+  },
+  // put the page (sim + command + Cartesian target) where the real arm is
+  syncTo(servos) {
+    state.auto = null;
+    state.sim = servos.slice(); state.cmd = servos.slice();
+    const tw = tipWorld(state.sim);
+    state.target = { x: tw.x, y: tw.y, z: tw.z, pitch: tw.pitch, roll: servos[4], grip: servos[5] };
+    this.lastSent = servos.map(Math.round);
+  },
+  async tick(now) {
+    if (!this.enabled || this.busy || now - this.lastT < 66) return;    // ~15 Hz
+    const s = state.cmd.map(Math.round);
+    if (this.lastSent && s.every((v, i) => v === this.lastSent[i])) return;
+    this.busy = true; this.lastT = now;
+    try {
+      const r = await fetch("/api/servos", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ servos: s, ms: 120 }) });
+      const j = await r.json();
+      if (j.ok) this.lastSent = s;
+      else if (j.blocked && j.measured && !j.measured.some((v) => v == null)) {
+        // the real arm is pressing on the table / an object: stop there (move the other way to free it)
+        this.syncTo(j.measured); lowFloor = null; updateLowFloor();
+        flash(`실제 로봇이 닿아서 멈춤 (서보 ${j.blocked.servo}) — 반대 방향으로 움직이세요`);
+      } else flash("로봇이 거부: " + j.error);
+    } catch (e) { setRobotState("통신 끊김", "bad"); this.enabled = false; $("sendReal").checked = false; }
+    this.busy = false;
+  },
+  stop() { if (this.enabled) fetch("/api/stop", { method: "POST" }).catch(() => {}); },
+};
+function setRobotState(text, cls) { const e = $("robotState"); e.textContent = text; e.className = "pill " + cls; }
+$("sendReal").onchange = (e) => real.enable(e.target.checked);
+real.probe();
+
+/* ---------- demonstration recording (recorder lives in the camera server on port 8090) ---------- */
+const rec = {
+  base: "/rec",            // relayed by teleop_server.py to the recorder in the camera server
+  available: false, recording: false, lastEpisode: null, timer: null,
+  async call(path, body) {
+    const r = await fetch(this.base + path, body === undefined ? { cache: "no-store" } :
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return r.json();
+  },
+  async probe() {
+    if (!location.protocol.startsWith("http")) return;
+    try {
+      const st = await this.call("/status");
+      if (st.ok === false) return;                          // proxy up but no recorder behind it
+      this.available = true; $("recPanel").style.display = "block";
+      try { $("recTask").value = localStorage.getItem("dofbot.recTask") || ""; } catch (e) { /* storage blocked */ }
+      this.show(st); this.poll();
+    } catch (e) { /* no recorder: keep the panel hidden */ }
+  },
+  poll() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      try { this.show(await this.call("/status")); } catch (e) { $("recBadge").textContent = "녹화 서버 응답 없음"; $("recBadge").className = "pill bad"; }
+      this.poll();
+    }, this.recording ? 500 : 3000);
+  },
+  show(st) {
+    this.recording = st.recording;
+    const b = $("recBadge");
+    if (st.recording) { b.textContent = `● REC ${st.seconds.toFixed(0)}초 · ${st.frames}프레임`; b.className = "pill rec"; }
+    else { b.textContent = "대기"; b.className = "pill off"; }
+    $("btnRec").innerHTML = st.recording ? "■ 녹화 정지 <kbd>Enter</kbd>" : "● 녹화 시작 <kbd>Enter</kbd>";
+    const c = st.counts || {};
+    $("recInfo").textContent = `저장된 에피소드 ${st.episodes}개 (성공 ${c.success || 0} · 실패 ${c.fail || 0} · 미분류 ${c.unlabeled || 0})` +
+      ` · SD 여유 ${st.disk_free_gb}GB` + (st.recording && st.missing_state ? ` · 각도 못 읽은 프레임 ${st.missing_state}` : "");
+  },
+  async toggle() {
+    if (!this.available) { flash("녹화 서버(8090)에 연결되지 않았습니다"); return; }
+    if (!this.recording) {
+      const task = $("recTask").value.trim();
+      if (!task) { flash("작업 이름을 먼저 입력하세요"); $("recTask").focus(); return; }
+      try { localStorage.setItem("dofbot.recTask", task); } catch (e) { /* ignore */ }
+      if (!real.enabled) flash("참고: '실제 로봇에 보내기'가 꺼져 있습니다", "info");
+      const r = await this.call("/start", { task });
+      if (!r.ok) { flash("녹화 시작 실패: " + r.error); return; }
+      this.lastEpisode = r.episode; $("recLabel").style.display = "none";
+      flash("녹화 시작", "info");
+    } else {
+      const r = await this.call("/stop", {});
+      if (!r.ok) { flash("녹화 정지 실패: " + r.error); return; }
+      this.lastEpisode = r.episode; $("recLabel").style.display = "flex";
+      flash(`녹화 정지 · ${r.frames}프레임, ${r.seconds}초 · 성공/실패를 골라 주세요`, "info");
+    }
+    this.show(await this.call("/status")); this.poll();
+  },
+  async label(result) {
+    if (!this.lastEpisode) return;
+    const r = await this.call("/label", { episode: this.lastEpisode, result });
+    if (!r.ok) { flash("표시 실패: " + r.error); return; }
+    $("recLabel").style.display = "none";
+    flash(result === "discard" ? "에피소드를 삭제했습니다" : `${result === "success" ? "성공" : "실패"}으로 표시했습니다`, "info");
+    this.show(await this.call("/status"));
+  },
+};
+$("btnRec").onclick = () => rec.toggle();
+document.querySelectorAll("#recLabel button").forEach((b) => b.onclick = () => rec.label(b.dataset.r));
+rec.probe();
+state.saved = loadSaved();
+renderSaved();
+
+/* ---------- loop ---------- */
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize); resize();
+// control runs on its own 50 Hz timer, so motion speed does not depend on how fast the 3D view redraws
+let lastCtl = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastCtl) / 1000); lastCtl = now;
+  step(dt);
+  real.tick(now);
+}, 20);
+function loop(now) {
+  applyPose(state.sim);
+  const t = state.target; ghost.position.copy(R3(t.x, t.y, t.z));
+  const tw = tipWorld(state.sim); const p = R3(tw.x, tw.y, tw.z);
+  tipShadow.position.set(p.x, 0.04, p.z);
+  const arr = trailGeom.attributes.position.array, li = (trailCount - 1) * 3;
+  if (trailCount === 0 || Math.hypot(arr[li] - p.x, arr[li + 1] - p.y, arr[li + 2] - p.z) > 0.3) {
+    if (trailCount >= TRAIL_N) { arr.copyWithin(0, 3); trailCount--; }
+    arr.set([p.x, p.y, p.z], trailCount * 3); trailCount++;
+    trailGeom.setDrawRange(0, trailCount); trailGeom.attributes.position.needsUpdate = true;
+  }
+  renderUI();
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__dofbot = { state, fk, ik, solve, tipWorld, step };   // for testing from the console
+</script>
+</body>
+</html>

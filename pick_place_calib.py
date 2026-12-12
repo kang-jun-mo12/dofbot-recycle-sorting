@@ -1174,7 +1174,8 @@ BALL_OUT = 0.75    # paper ball: grip this much further from the robot than the 
 # three upright grasps that work all have it on the object axis: Yakult 2.75 / cos 47 = 4.0, Yoplait upside-down
 # 2.8 / cos 47 = 4.1, standing Picnic with the far-face rule 2.8-3.2 / cos 47 = 4.1-4.7 (2026-12-12)
 GRIP_IN = 4.0
-BOX_TIP_BEYOND = 0.2      # standing carton: fingertips this far past its FAR face (user 2026-12-10 18:4x, see the plan)
+BOX_TIP_BEYOND = -0.3     # standing carton: fingertips this far past its FAR face on the line through the axis
+                          # (12-10 18:4x: +0.2 past the far corner; 12-12 23:xx "너무 깊이" -> just inside the face)
 # body grip of a standing carton (2026-12-12): where the fingers start (palm), measured back from the OPEN fingertip
 # along the gripper (user: "거의 6~7" -> 6, the safe end: a shorter finger keeps the palm higher), the palm's room over
 # the carton top / in front of its near face, and the lowest the CLOSED fingertips may come above the plate
@@ -1413,7 +1414,13 @@ def main():
             nd0 = LAST["box"][1]
             nl0, wl0, bh0 = LAST["box_dims"]
             ext = nl0 / 2 * abs(float(nd0 @ rad)) + wl0 / 2 * abs(float(np.array([-nd0[1], nd0[0]]) @ rad))
-            xt = min(5.0, ext + BOX_TIP_BEYOND)                  # tip past the axis (past the far face)
+            # user 2026-12-12 23:xx: "너무 깊이 가서 잡는 경향 ... 살짝 로봇 쪽으로 오게". The log agrees: with the tips
+            # past the far CORNER (ext + 0.2, up to 3-5 cm past the axis) 7 of 29 standing cartons came up empty at the
+            # plate's side edges; with the taught ~1.7 cm (12-10) 16 of 17 held. Now: the tips just inside the far face
+            # on the line through the axis (cen), and never so far that the gripper point passes the axis.
+            wd_ = np.array([-nd0[1], nd0[0]])
+            cen = min(nl0 / 2 / max(abs(float(nd0 @ rad)), 1e-6), wl0 / 2 / max(abs(float(wd_ @ rad)), 1e-6))
+            xt = max(0.5, min(GRIP_IN * math.cos(math.radians(pg)), cen + BOX_TIP_BEYOND))
             rt = r_obj + xt
             # user 2026-12-12: "좁은 쪽을 잡는 게 유리할 때하고 넓은 쪽을 잡는 게 유리할 때를 나눠야 ... 로봇팔 각도 상 잡을
             # 수 있는 방향으로". Slanted, the wrist turn cannot put the closing line along every direction: for each
@@ -1455,12 +1462,12 @@ def main():
             if best is None:
                 # user 2026-12-12: "그것도 안되면 우리가 원래 잡던 위쪽으로 해서 잡는 게 되어야지"
                 print(f"   box: the body cannot be gripped here (palm would hit the top / out of reach) -> the taught "
-                      f"TOP grip (tip {max(past, xt):.1f} past the axis, {a.tip_z:.1f} cm up)")
-                if ext + BOX_TIP_BEYOND > past:
-                    past = xt
-                    a.tip_past = past
-                    tx, ty = rad * (r_obj + past)
-                    pg = pitch_for(tx, ty, [zg], near=pg)
+                      f"TOP grip: tip {xt:.1f} cm past the axis (far face on the axis line {cen:.1f}, corner {ext:.1f}), "
+                      f"{a.tip_z:.1f} cm up")
+                past = xt
+                a.tip_past = past
+                tx, ty = rad * (r_obj + past)
+                pg = pitch_for(tx, ty, [zg], near=pg)
             else:
                 _sc, zz, q, mid, xp, zp, th_, df_, nm, wdt = best
                 box_roll = (th_, df_, f"{nm} ({wdt:.1f} cm)")
@@ -1470,7 +1477,7 @@ def main():
                 tx, ty = rad * (r_obj + past)
                 print(f"   box {nl0:.1f} x {wl0:.1f} x {bh0:.1f}: squeeze the {nm} side ({wdt:.1f} cm, closing line "
                       f"{df_:.0f} deg off its faces, wrist {90 + th_}); BODY grip - tip {past:.1f} cm past the axis (far face "
-                      f"{ext:.1f}), {zz:.1f} cm above the plate, pitch {q}; middle of the fingers {mid:.1f} cm up "
+                      f"{cen:.1f}), {zz:.1f} cm above the plate, pitch {q}; middle of the fingers {mid:.1f} cm up "
                       f"(carton middle {bh0 / 2:.1f}); palm {xp:+.1f} cm from the axis, {zp:.1f} cm up (top {bh0:.1f})")
         if box_roll is not None:                       # chosen with the body grip above (side + wrist turn)
             ROLL = 90 + box_roll[0]

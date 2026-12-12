@@ -1188,35 +1188,30 @@ BODY_MAX_FRAC = 0.65
 # The Picnic's wide side (4.8) in the 6.0 open gap left 0.6 cm a side: a ~1 cm arm error put a finger on the carton.
 # Log: wide squeezes came up empty 3 of 5 times at bearing ~-70, narrow ones (1.1 cm a side) held even with the
 # fingers tilted ~40 deg. The open fingers must clear the squeezed side by this much on EACH side, everywhere.
-BOX_SIDE_ROOM = 1.0       # (kept for reference: the value at r ~19)
-# user 2026-12-12 23:2x: "로봇팔 바로 앞에 있는 거 굳이 집게 옆으로 안 돌려도 되는데 그거 돌리는 기준이 이상한" - the arm's
-# side error is an ANGLE (base ~3 deg), so the room the open fingers need grows with the reach: r * tan(3 deg), at
-# least 0.4 cm (0.5 at r 10, 1.15 at r 22). Of the sides that fit, the one needing the smaller wrist turn is taken
-# (no turn at all when the side facing the robot fits); the narrow side only when it saves no turn.
-ARM_SIDE_ERR_DEG = 2.5   # 23:3x user: "바로 앞이면 그립 돌릴 필요 없고 넓은 면 쪽으로" - 3.0 turned the wrist again from r 10.5
 
-
-def side_room(r):
-    """room (cm) the open fingers need on EACH side of the squeezed face at reach r"""
-    return max(0.4, r * math.tan(math.radians(ARM_SIDE_ERR_DEG)))
+# user 2026-12-12 23:2x-23:3x: "로봇팔 바로 앞에 있는 거 굳이 집게 옆으로 안 돌려도 되는데" + "대략적인 거리로 하면 안되고
+# 정확한 계산으로 해야지 그거 돌리는 기준을". No distance bands: for each side the exact wrist turn and the 3D angle
+# between the (slanted) closing line and that side's face normal are computed; the fingers must open across
+# width / cos(angle). A side fits when that leaves FINGER_SIDE_CLEAR on each side of the 6.0 gap; of the sides that
+# fit, the smaller wrist turn wins (narrow on a tie within 10 deg); none fits -> the most room.
+# Log 12-10..12-12: wide squeezes with the closing line 0-8 deg off held every time; 19-24 deg off (5.1+ cm across,
+# < 0.45 cm a side) came up empty 3 of 5.
+FINGER_SIDE_CLEAR = 0.5
 
 
 def box_side(x, y, pitch, nd, nlen, wlen, gap, roll=None):
-    """which side of a standing box to squeeze from (x, y) at this pitch: (th, diff, name, width). Sides whose open
-    fingers have side_room(r) on each side; of those the smaller wrist turn, narrow on a tie (within 10 deg).
-    None fits: the narrow side (most room)."""
-    roll = roll or roll_for
-    need = side_room(math.hypot(x, y))
+    """which side of a standing box to squeeze from (x, y) at this pitch: (th, angle, name, width across the
+    fingers). Exact geometry, see FINGER_SIDE_CLEAR."""
     wd = np.array([-nd[1], nd[0]])
-    opts = []
+    opts, alln = [], []
     for nm, w, ln in (("narrow", nlen, nd), ("wide", wlen, wd)):
-        if w <= gap - 2 * need:
-            th, df = roll(x, y, pitch, ln)
-            opts.append((abs(th) + (10.0 if nm == "wide" else 0.0), th, df, nm, w))
-    if not opts:
-        th, df = roll(x, y, pitch, nd)
-        return th, df, "narrow", nlen
-    return min(opts)[1:]      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
+        th, ang = roll_3d(x, y, pitch, ln)
+        across = w / max(0.2, math.cos(math.radians(ang)))
+        room = (gap - across) / 2
+        alln.append((-room, th, ang, nm, across))
+        if room >= FINGER_SIDE_CLEAR:
+            opts.append((abs(th) + (10.0 if nm == "wide" else 0.0), th, ang, nm, across))
+    return (min(opts) if opts else min(alln))[1:]      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
 
 
 def main():
@@ -1460,9 +1455,7 @@ def main():
             # pitch both squeezes are tried (narrow side: line along nd, wide side: along wd, only if the open
             # fingers have 0.3 cm room on each side) and the one whose closing line meets the faces squarest wins.
             wd0 = np.array([-nd0[1], nd0[0]])
-            need_ = side_room(rt)
-            sides = [(nm, w, ln) for nm, w, ln in (("narrow", nl0, nd0), ("wide", wl0, wd0)) if w <= GAP - 2 * need_] \
-                or [("narrow", nl0, nd0)]
+            sides = [("narrow", nl0, nd0), ("wide", wl0, wd0)]
             txy = rad * rt
             roll_c = {}
 
@@ -1483,6 +1476,8 @@ def main():
                     _k, th_, df_, nm, wdt = side_for(q)
                     if df_ > BOX_MAX_ROLL_OFF:                  # the fingers would close askew on the faces
                         continue
+                    if (GAP - wdt / max(0.2, math.cos(math.radians(df_)))) / 2 < FINGER_SIDE_CLEAR:
+                        continue                                # does not fit between the open fingers
                     if zz - closed_lift(wdt, q) < TIP_MIN_UP:    # closed tips would reach the plate
                         continue
                     xp, zp = xt - FINGER_IN * cq, zz + FINGER_IN * sq_   # palm, relative to the carton axis
@@ -1522,10 +1517,10 @@ def main():
             nlen, wlen, _h = LAST["box_dims"]
             wd = np.array([-nd[1], nd[0]])
             # TOP grip exactly as taught and used so far (user: "원래 잡던 위쪽으로")
-            # side: the smaller wrist turn among the sides the open fingers clear by side_room(r) (15:51: a 5.8 side
+            # side: the smaller wrist turn among the sides that fit between the open fingers, exact width (15:51: a 5.8 side
             # of a 4.8 x 5.8 carton had no room; 23:06: a 4.8 side at r 22 too little)
             th, diff, nm_, w_ = box_side(tx, ty, pg, nd, nlen, wlen, GAP)
-            side = f"{nm_} ({w_:.1f} cm, needs {side_room(math.hypot(tx, ty)):.1f} cm a side)"
+            side = f"{nm_} side ({w_:.1f} cm across the slanted fingers, {(GAP - w_) / 2:.1f} cm room a side)"
             ROLL = 90 + th
             print(f"   box: wrist roll {ROLL} -> fingers close across the {side} side ({diff:.0f} deg off its faces)")
         elif getattr(a, "box", False):                 # standing box: turn the wrist to its faces

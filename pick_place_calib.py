@@ -1188,7 +1188,35 @@ BODY_MAX_FRAC = 0.65
 # The Picnic's wide side (4.8) in the 6.0 open gap left 0.6 cm a side: a ~1 cm arm error put a finger on the carton.
 # Log: wide squeezes came up empty 3 of 5 times at bearing ~-70, narrow ones (1.1 cm a side) held even with the
 # fingers tilted ~40 deg. The open fingers must clear the squeezed side by this much on EACH side, everywhere.
-BOX_SIDE_ROOM = 1.0      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
+BOX_SIDE_ROOM = 1.0       # (kept for reference: the value at r ~19)
+# user 2026-12-12 23:2x: "로봇팔 바로 앞에 있는 거 굳이 집게 옆으로 안 돌려도 되는데 그거 돌리는 기준이 이상한" - the arm's
+# side error is an ANGLE (base ~3 deg), so the room the open fingers need grows with the reach: r * tan(3 deg), at
+# least 0.4 cm (0.5 at r 10, 1.15 at r 22). Of the sides that fit, the one needing the smaller wrist turn is taken
+# (no turn at all when the side facing the robot fits); the narrow side only when it saves no turn.
+ARM_SIDE_ERR_DEG = 3.0
+
+
+def side_room(r):
+    """room (cm) the open fingers need on EACH side of the squeezed face at reach r"""
+    return max(0.4, r * math.tan(math.radians(ARM_SIDE_ERR_DEG)))
+
+
+def box_side(x, y, pitch, nd, nlen, wlen, gap, roll=None):
+    """which side of a standing box to squeeze from (x, y) at this pitch: (th, diff, name, width). Sides whose open
+    fingers have side_room(r) on each side; of those the smaller wrist turn, narrow on a tie (within 10 deg).
+    None fits: the narrow side (most room)."""
+    roll = roll or roll_for
+    need = side_room(math.hypot(x, y))
+    wd = np.array([-nd[1], nd[0]])
+    opts = []
+    for nm, w, ln in (("narrow", nlen, nd), ("wide", wlen, wd)):
+        if w <= gap - 2 * need:
+            th, df = roll(x, y, pitch, ln)
+            opts.append((abs(th) + (10.0 if nm == "wide" else 0.0), th, df, nm, w))
+    if not opts:
+        th, df = roll(x, y, pitch, nd)
+        return th, df, "narrow", nlen
+    return min(opts)[1:]      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
 
 
 def main():
@@ -1432,7 +1460,9 @@ def main():
             # pitch both squeezes are tried (narrow side: line along nd, wide side: along wd, only if the open
             # fingers have 0.3 cm room on each side) and the one whose closing line meets the faces squarest wins.
             wd0 = np.array([-nd0[1], nd0[0]])
-            sides = [("narrow", nl0, nd0)] + ([("wide", wl0, wd0)] if wl0 <= GAP - 2 * BOX_SIDE_ROOM else [])
+            need_ = side_room(rt)
+            sides = [(nm, w, ln) for nm, w, ln in (("narrow", nl0, nd0), ("wide", wl0, wd0)) if w <= GAP - 2 * need_] \
+                or [("narrow", nl0, nd0)]
             txy = rad * rt
             roll_c = {}
 
@@ -1492,12 +1522,10 @@ def main():
             nlen, wlen, _h = LAST["box_dims"]
             wd = np.array([-nd[1], nd[0]])
             # TOP grip exactly as taught and used so far (user: "원래 잡던 위쪽으로")
-            th, diff = roll_for(tx, ty, pg, nd)
-            side = f"narrow ({nlen:.1f} cm)"
-            if abs(th) > 70 and wlen <= GAP - 2 * BOX_SIDE_ROOM:   # too much wrist turn: squeeze the wide side only with
-                # 0.3 cm room on each side (15:51: the wide 5.8 side of a 4.8 x 5.8 carton was chosen - no room)
-                th, diff = roll_for(tx, ty, pg, wd)
-                side = f"wide ({wlen:.1f} cm)"
+            # side: the smaller wrist turn among the sides the open fingers clear by side_room(r) (15:51: a 5.8 side
+            # of a 4.8 x 5.8 carton had no room; 23:06: a 4.8 side at r 22 too little)
+            th, diff, nm_, w_ = box_side(tx, ty, pg, nd, nlen, wlen, GAP)
+            side = f"{nm_} ({w_:.1f} cm, needs {side_room(math.hypot(tx, ty)):.1f} cm a side)"
             ROLL = 90 + th
             print(f"   box: wrist roll {ROLL} -> fingers close across the {side} side ({diff:.0f} deg off its faces)")
         elif getattr(a, "box", False):                 # standing box: turn the wrist to its faces

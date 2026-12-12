@@ -52,7 +52,8 @@ STALL_DEG = 10.0         # joint this far short of where it should be ... (4 deg
 STALL_STILL = 0.8        # ... and moved less than this ...
 STALL_TIME = 0.4         # ... during this long  -> blocked by contact
 MOVE_LATENCY = 0.25      # s before a servo starts following a new command
-HOLD_ERR = 3.5           # deg: the gripper command may stay at most this far past its reading while holding
+HOLD_ERR = 5.0           # deg: while holding, the gripper command stays this far past its reading (3.5 -> 5.0
+                         # 2026-12-12 "조금 더 조인 상태로": 9 ground loudly on 12-07, 1.8 was quiet)
 # "short of its command" is measured against where the joint should be by now if it followed the
 # move at the commanded speed (a slow 2.5 s move is not a contact just because it has not arrived)
 
@@ -353,13 +354,24 @@ class Controller:
                 # held with the command 9 deg past the reading for the whole carry (episode bottle_lying 6: 143 vs
                 # 128-135, hunting) ground loudly; at 1.8 deg (episode 5) it was quiet and still held.
                 time.sleep(0.3)
-                with self.arm.lock:
-                    try:
-                        m2 = self.arm._read_one(6)
-                    except OSError:
-                        m2 = None
-                if m2 is not None and sgn * (final - m2) > HOLD_ERR:
-                    final = m2 + sgn * HOLD_ERR
+                m2 = None
+                for _ in range(4):                                 # a failed read must not leave the squeeze on
+                    with self.arm.lock:
+                        try:
+                            m2 = self.arm._read_one(6)
+                        except OSError:
+                            m2 = None
+                    if m2 is not None:
+                        break
+                    time.sleep(0.01)
+                if m2 is None:
+                    m2 = m                                         # last good reading (at contact)
+                # 2026-12-12 user: "추가로 10도 더 조이는 걸 계속 시도하지 말고 조금 더 조인 상태로 계속 잡도록 (모터
+                # 갈리는 소리 안 나게)" -> ONE settle: the hold is set to where the fingers really are now + HOLD_ERR,
+                # both ways (rigid: back off from the squeeze; soft carton that gave way: follow it in once), and then
+                # left alone for the whole carry. No further squeezing from the laptop.
+                if m2 is not None and abs(sgn * (final - m2) - HOLD_ERR) > 0.5:
+                    final = min(180.0, max(5.0, m2 + sgn * HOLD_ERR))
                     with self.arm.lock:
                         for _ in range(2):
                             self.arm.dev.Arm_serial_servo_write(6, final, 150)

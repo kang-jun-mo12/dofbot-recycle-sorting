@@ -484,7 +484,9 @@ BASE_SHIFT_COST = 15.0      # deg of closing-line error worth 1 cm of moving the
 # a white vinyl bundle stops the fingers at 126-160 (all runs so far; gentle_close returns that + the squeeze, 10);
 # 107.8 (command 117.8) and 120.1 (18:06, command 130.1) were the base plate -> a command below this: the fingers
 # are on something else - open, back up and start again from a new photo instead of carrying nothing
-VINYL_MIN_CLOSE = 134.0
+# 2026-12-12: the hold command is now the settled reading + 5 (teleop_server HOLD_ERR), not reading + 10 -> same
+# cut-off on the reading (124) = command 129
+VINYL_MIN_CLOSE = 129.0
 
 
 def clear_of_base(g, short, pitch, tilt_w=0.6):
@@ -884,7 +886,7 @@ def main():
                 M.send(pose_r(g[0], g[1], z, pz, OPEN, roll), 300, extra=0.1)
                 M.send(pose_r(g[0], g[1], z + 3.0, pz, OPEN, roll), 400, extra=0.05)
                 M.arm_up()
-                raise SystemExit(f"fingers stopped at {CLOSE - SQUEEZE:.0f} deg - too early for a vinyl bundle "
+                raise SystemExit(f"fingers stopped at {CLOSE - 5:.0f} deg - too early for a vinyl bundle "
                                  f"(command {CLOSE:.0f} < {VINYL_MIN_CLOSE:.0f}): caught on something hard, not carried - start again from "
                                  f"a new photo")
         # CARRY HIGH (user 2026-11-30: at 9 cm the held object hit the others): up as high as the arm reaches

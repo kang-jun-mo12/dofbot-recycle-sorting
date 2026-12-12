@@ -1032,18 +1032,11 @@ def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900):
             print(f"   no contact - closed to {g['at']:.0f} in {g['elapsed']:.1f} s (empty?)")
         _log_close(g.get("start", start), limit, [t[2] for t in g.get("trace", [])], g["final"])
         final = float(g["final"])
-        if g["result"] == "held" and squeeze >= 5:
-            # user 2026-12-10 18:4x "그립 세기도 약해진 거 같고": the hold is reading + squeeze AT CONTACT, then a soft
-            # carton gives way and the fingers follow it in (17:57 / 18:34: held 97.4 / 111.0, command only 3.5
-            # ahead) -> top the command up ONCE so it is `squeeze` ahead of where the fingers really are now
-            time.sleep(0.15)
-            now_ = float(get()["servos"][5])
-            want = min(float(limit), now_ + squeeze)
-            if want > final + 1.0:
-                rq("/servos", {"servos": [round(v, 2) for v in pose_of(want)], "ms": 250})
-                time.sleep(0.3)
-                print(f"   fingers went in to {now_:.1f} (soft) -> command {final:.1f} -> {want:.1f} ({squeeze:.0f} past)")
-                final = want
+        # 2026-12-12: the laptop "top-up" (command = reading + 10 for the whole carry, added 12-10) is REMOVED - it
+        # kept the servo straining and grinding ("모터 갈리는 소리"). The Pi squeezes `squeeze` once to seat the
+        # object, then settles the hold at the real reading + HOLD_PAST (5) and leaves it there.
+        if g["result"] == "held":
+            print(f"   holding: fingers at {g['at']:.1f}, command {final:.1f} ({final - g['at']:.1f} past, no more squeezing)")
         return final
     print(f"   (gripper close on the Pi not available: {g.get('error')} - closing from here)")
     r0 = get()["servos"][5]

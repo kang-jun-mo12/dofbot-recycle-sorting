@@ -503,6 +503,14 @@ class Collector:
     # ---------- automatic collection ----------
     def auto_start(self):
         with self.lock:
+            # 2026-12-12 23:03: "멈춤" then "시작" during the slow first photo started a SECOND loop next to the first;
+            # it found the arm busy and stopped everything after one carton. A loop still alive is re-armed instead.
+            th_ = getattr(self, "_auto_thread", None)
+            if th_ is not None and th_.is_alive():
+                if not getattr(self, "auto_on", False):
+                    self.auto_on = True
+                    self._log("auto: stop cancelled - carrying on")
+                return {"ok": True}
             if self.phase != "idle" or getattr(self, "auto_on", False):
                 return {"ok": False, "error": f"이미 돌고 있어요 ({self.phase})"}
             # one-button sorting (user 2026-12-10): the recognition server must be up, or the run dies at the 1st photo
@@ -515,7 +523,8 @@ class Collector:
             # "판 인식만 해보기" photo just before had measured) - an entry only matches an unmoved outline (IoU >= 0.9)
             self.log = []
             self.tally = {"placed": {}, "failed": 0, "started": time.time(), "finished": None}
-        threading.Thread(target=self._auto_loop, daemon=True).start()
+            self._auto_thread = threading.Thread(target=self._auto_loop, daemon=True)
+            self._auto_thread.start()
         return {"ok": True}
 
     def auto_stop(self):

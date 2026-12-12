@@ -637,6 +637,25 @@ def roll_for(x, y, pitch, line):
     return best
 
 
+def roll_3d(x, y, pitch, line):
+    """like roll_for, but the angle counted in 3D between the closing line and the horizontal face normal `line`:
+    slanted, a closing line turned toward the radial direction also TILTS (at pitch 35 a radial one is 55 deg off
+    horizontal) - roll_for looked only from above and called that square (2026-12-12). Returns (th, angle)."""
+    f = np.array([x, y, 0.0]) / math.hypot(x, y)
+    pr = math.radians(pitch)
+    ax3 = np.array([math.cos(pr) * f[0], math.cos(pr) * f[1], -math.sin(pr)])
+    r0 = np.array([-f[1], f[0], 0.0])
+    n3 = np.array([line[0], line[1], 0.0]) / (np.linalg.norm(line) + 1e-9)
+    best = None
+    for th in range(-90, 91):
+        t = math.radians(th)
+        cd = math.cos(t) * r0 + math.sin(t) * np.cross(ax3, r0)
+        ang = math.degrees(math.acos(min(1.0, abs(float(cd @ n3)))))
+        if best is None or ang < best[1] - 1e-9:
+            best = (th, ang)
+    return best
+
+
 def rim_square(H):
     """square top rim of a cup (Yoplait): centre, edge direction (unit) and side length, from the
     object outline back-projected to the rim height H (the rim dominates the outline from above)"""
@@ -1156,6 +1175,14 @@ BALL_OUT = 0.75    # paper ball: grip this much further from the robot than the 
 # 2.8 / cos 47 = 4.1, standing Picnic with the far-face rule 2.8-3.2 / cos 47 = 4.1-4.7 (2026-12-12)
 GRIP_IN = 4.0
 BOX_TIP_BEYOND = 0.2      # standing carton: fingertips this far past its FAR face (user 2026-12-10 18:4x, see the plan)
+# body grip of a standing carton (2026-12-12): where the fingers start (palm), measured back from the OPEN fingertip
+# along the gripper (user: "거의 6~7" -> 6, the safe end: a shorter finger keeps the palm higher), the palm's room over
+# the carton top / in front of its near face, and the lowest the CLOSED fingertips may come above the plate
+FINGER_IN = 6.0
+PALM_CLEAR = 0.7
+TIP_MIN_UP = 1.0
+BOX_MAX_ROLL_OFF = 15.0
+BODY_MAX_FRAC = 0.65      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
 
 
 def main():
@@ -1364,6 +1391,7 @@ def main():
         # offsets and --pull are gone. ONE geometry: the gripper point GRIP_IN back from the open fingertip sits on
         # the object axis at grip_h; only the pitch depends on the place (the reachable pitch nearest the preferred
         # one) and the fingertip follows from it (steeper near the base -> tip less far past the axis and lower).
+        box_roll = None
         pg = a.pitch
         for _ in range(6):
             past = GRIP_IN * math.cos(math.radians(pg))
@@ -1376,23 +1404,82 @@ def main():
         a.tip_past = past                            # also used for the drop offset (axis = tip - past)
         tx, ty = rad * (r_obj + past)
         if getattr(a, "box", False) and LAST.get("box_dims") is not None:
-            # user 2026-12-10 18:4x: "집게가 로봇 가까운 쪽 면 말고 먼 면 쪽으로 더 들어가서" - the taught 1.75 cm past the
-            # axis stops short of the far face when the carton's WIDE side lies along the approach (4.8 / 2 = 2.4):
-            # the fingertips go at least BOX_TIP_BEYOND past the far face of the measured box
+            # user 2026-12-12: "몸통을 잡을 수 있는 위치는 그렇게 잡아야 해 ... 사선으로 해서 몸통을 잡아도 되는데" - the top
+            # 1-2 cm grip was shaky. ONE rule at every place: the fingertips go BOX_TIP_BEYOND past the far face (user
+            # 2026-12-10), the gripper slanted at a reachable pitch, and as DEEP as the gripper allows: the palm
+            # (FINGER_IN back from the open tip, where the fingers start) must stay above the carton's top while it is
+            # over the carton; the closed tips stay above the plate. Aimed at the middle of the fingers on the middle
+            # of the carton; where the palm would hit the top, the deepest grip that clears it.
             nd0 = LAST["box"][1]
-            nl0, wl0, _h0 = LAST["box_dims"]
+            nl0, wl0, bh0 = LAST["box_dims"]
             ext = nl0 / 2 * abs(float(nd0 @ rad)) + wl0 / 2 * abs(float(np.array([-nd0[1], nd0[0]]) @ rad))
-            if ext + BOX_TIP_BEYOND > past:
-                print(f"   box reaches {ext:.1f} cm past its axis along the approach -> tip {past:.1f} -> "
-                      f"{min(5.0, ext + BOX_TIP_BEYOND):.1f} cm past the axis (past the far face)")
-                past = min(5.0, ext + BOX_TIP_BEYOND)
-                a.tip_past = past
+            xt = min(5.0, ext + BOX_TIP_BEYOND)                  # tip past the axis (past the far face)
+            rt = r_obj + xt
+            # user 2026-12-12: "좁은 쪽을 잡는 게 유리할 때하고 넓은 쪽을 잡는 게 유리할 때를 나눠야 ... 로봇팔 각도 상 잡을
+            # 수 있는 방향으로". Slanted, the wrist turn cannot put the closing line along every direction: for each
+            # pitch both squeezes are tried (narrow side: line along nd, wide side: along wd, only if the open
+            # fingers have 0.3 cm room on each side) and the one whose closing line meets the faces squarest wins.
+            wd0 = np.array([-nd0[1], nd0[0]])
+            sides = [("narrow", nl0, nd0)] + ([("wide", wl0, wd0)] if wl0 <= GAP - 0.6 else [])
+            txy = rad * rt
+            roll_c = {}
+
+            def side_for(q):
+                if q not in roll_c:
+                    opts = []
+                    for nm, wdt, ln in sides:
+                        th_, df_ = roll_3d(txy[0], txy[1], q, ln)
+                        opts.append((df_ + (3.0 if nm == "wide" else 0.0), th_, df_, nm, wdt))   # tie -> narrow
+                    roll_c[q] = min(opts)
+                return roll_c[q]
+            best = None
+            for zz in np.arange(0.0, bh0 + 1.01, 0.25):         # tip height above the real plate, deepest first
+                for q in range(25, 81):
+                    if reach_pitch(rt, PL_REAL + zz, q, pmin=q, pmax=q) is None:
+                        continue
+                    cq, sq_ = math.cos(math.radians(q)), math.sin(math.radians(q))
+                    _k, th_, df_, nm, wdt = side_for(q)
+                    if df_ > BOX_MAX_ROLL_OFF:                  # the fingers would close askew on the faces
+                        continue
+                    if zz - closed_lift(wdt, q) < TIP_MIN_UP:    # closed tips would reach the plate
+                        continue
+                    xp, zp = xt - FINGER_IN * cq, zz + FINGER_IN * sq_   # palm, relative to the carton axis
+                    if xp > -ext - PALM_CLEAR and zp < bh0 + PALM_CLEAR:
+                        continue                                # palm over the carton and not above its top
+                    mid = zz + FINGER_IN / 2 * sq_               # height of the middle of the fingers
+                    if mid > BODY_MAX_FRAC * bh0:                # not the body: then the taught top grip instead
+                        continue
+                    sc = abs(mid - bh0 / 2) + 0.02 * abs(q - a.pitch) + 0.05 * df_
+                    if best is None or sc < best[0]:
+                        best = (sc, zz, q, mid, xp, zp, th_, df_, nm, wdt)
+            if best is None:
+                # user 2026-12-12: "그것도 안되면 우리가 원래 잡던 위쪽으로 해서 잡는 게 되어야지"
+                print(f"   box: the body cannot be gripped here (palm would hit the top / out of reach) -> the taught "
+                      f"TOP grip (tip {max(past, xt):.1f} past the axis, {a.tip_z:.1f} cm up)")
+                if ext + BOX_TIP_BEYOND > past:
+                    past = xt
+                    a.tip_past = past
+                    tx, ty = rad * (r_obj + past)
+                    pg = pitch_for(tx, ty, [zg], near=pg)
+            else:
+                _sc, zz, q, mid, xp, zp, th_, df_, nm, wdt = best
+                box_roll = (th_, df_, f"{nm} ({wdt:.1f} cm)")
+                past, pg = xt, float(q)
+                a.tip_past, a.tip_z, grip = past, float(zz), float(zz)
+                zg = PL_REAL + a.tip_z
                 tx, ty = rad * (r_obj + past)
-                pg = pitch_for(tx, ty, [zg], near=pg)
-        if getattr(a, "box", False) and LAST.get("box_dims") is not None:   # measured box: squeeze its narrow side
+                print(f"   box {nl0:.1f} x {wl0:.1f} x {bh0:.1f}: squeeze the {nm} side ({wdt:.1f} cm, closing line "
+                      f"{df_:.0f} deg off its faces, wrist {90 + th_}); BODY grip - tip {past:.1f} cm past the axis (far face "
+                      f"{ext:.1f}), {zz:.1f} cm above the plate, pitch {q}; middle of the fingers {mid:.1f} cm up "
+                      f"(carton middle {bh0 / 2:.1f}); palm {xp:+.1f} cm from the axis, {zp:.1f} cm up (top {bh0:.1f})")
+        if box_roll is not None:                       # chosen with the body grip above (side + wrist turn)
+            ROLL = 90 + box_roll[0]
+            print(f"   box: wrist roll {ROLL} -> fingers close across the {box_roll[2]} side ({box_roll[1]:.0f} deg off its faces)")
+        elif getattr(a, "box", False) and LAST.get("box_dims") is not None:   # measured box: squeeze its narrow side
             nd, _iou = LAST["box"][1], LAST["box"][2]
             nlen, wlen, _h = LAST["box_dims"]
             wd = np.array([-nd[1], nd[0]])
+            # TOP grip exactly as taught and used so far (user: "원래 잡던 위쪽으로")
             th, diff = roll_for(tx, ty, pg, nd)
             side = f"narrow ({nlen:.1f} cm)"
             if abs(th) > 70 and wlen <= GAP - 0.6:         # too much wrist turn: squeeze the wide side only with

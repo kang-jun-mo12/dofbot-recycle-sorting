@@ -1193,7 +1193,7 @@ BOX_SIDE_ROOM = 1.0       # (kept for reference: the value at r ~19)
 # side error is an ANGLE (base ~3 deg), so the room the open fingers need grows with the reach: r * tan(3 deg), at
 # least 0.4 cm (0.5 at r 10, 1.15 at r 22). Of the sides that fit, the one needing the smaller wrist turn is taken
 # (no turn at all when the side facing the robot fits); the narrow side only when it saves no turn.
-ARM_SIDE_ERR_DEG = 3.0
+ARM_SIDE_ERR_DEG = 2.5   # 23:3x user: "바로 앞이면 그립 돌릴 필요 없고 넓은 면 쪽으로" - 3.0 turned the wrist again from r 10.5
 
 
 def side_room(r):

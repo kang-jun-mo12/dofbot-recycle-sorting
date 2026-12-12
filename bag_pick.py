@@ -863,7 +863,9 @@ def main():
             # 좀 살살 잡도록" - commanding 172 against a carton that stops the fingers at ~70-100 stalls the servo
             # for the whole carry. Now: stop when held, then PICNIC_SQUEEZE degrees more (firm, not stalled).
             CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE)
-            PICNIC_MAX_HOLD = M.hold_angle(Ls) + 1.0          # from the MEASURED width (3.8 cm -> 126, as before)
+            # closed past the carton's THINNEST measured side (the smaller of width and height) = not on its body.
+            # 21:38 bug: from the 4.8 width alone the limit was 109 and a good hold at 111 was dropped
+            PICNIC_MAX_HOLD = M.hold_angle(min(Ls, H)) + 1.0  # 4.8 x 3.8 Picnic -> 126, as before
             if CLOSE > PICNIC_MAX_HOLD:
                 # closed further than the carton is wide: only its edge / corner is between the fingers
                 M.send(pose_r(g[0], g[1], z, pz, OPEN, roll), 300, extra=0.1)

@@ -1183,7 +1183,12 @@ FINGER_IN = 6.0
 PALM_CLEAR = 0.7
 TIP_MIN_UP = 1.0
 BOX_MAX_ROLL_OFF = 15.0
-BODY_MAX_FRAC = 0.65      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
+BODY_MAX_FRAC = 0.65
+# user 2026-12-12 23:1x: "집게가 오른쪽으로 치우쳐져서 몸통이 집게 안으로 다 안 들어왔어 ... 어느 위치든 집게 안에 들어와야".
+# The Picnic's wide side (4.8) in the 6.0 open gap left 0.6 cm a side: a ~1 cm arm error put a finger on the carton.
+# Log: wide squeezes came up empty 3 of 5 times at bearing ~-70, narrow ones (1.1 cm a side) held even with the
+# fingers tilted ~40 deg. The open fingers must clear the squeezed side by this much on EACH side, everywhere.
+BOX_SIDE_ROOM = 1.0      # "body grip" = the middle of the fingers at most this share of the carton height up   # closing line at most this far off the squeezed faces (seen from above)
 
 
 def main():
@@ -1427,7 +1432,7 @@ def main():
             # pitch both squeezes are tried (narrow side: line along nd, wide side: along wd, only if the open
             # fingers have 0.3 cm room on each side) and the one whose closing line meets the faces squarest wins.
             wd0 = np.array([-nd0[1], nd0[0]])
-            sides = [("narrow", nl0, nd0)] + ([("wide", wl0, wd0)] if wl0 <= GAP - 0.6 else [])
+            sides = [("narrow", nl0, nd0)] + ([("wide", wl0, wd0)] if wl0 <= GAP - 2 * BOX_SIDE_ROOM else [])
             txy = rad * rt
             roll_c = {}
 
@@ -1489,7 +1494,7 @@ def main():
             # TOP grip exactly as taught and used so far (user: "원래 잡던 위쪽으로")
             th, diff = roll_for(tx, ty, pg, nd)
             side = f"narrow ({nlen:.1f} cm)"
-            if abs(th) > 70 and wlen <= GAP - 0.6:         # too much wrist turn: squeeze the wide side only with
+            if abs(th) > 70 and wlen <= GAP - 2 * BOX_SIDE_ROOM:   # too much wrist turn: squeeze the wide side only with
                 # 0.3 cm room on each side (15:51: the wide 5.8 side of a 4.8 x 5.8 carton was chosen - no room)
                 th, diff = roll_for(tx, ty, pg, wd)
                 side = f"wide ({wlen:.1f} cm)"

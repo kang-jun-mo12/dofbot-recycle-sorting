@@ -273,7 +273,8 @@ class Controller:
                 self.last, self.last_t = [float(v) for v in hold], time.time()
                 return
 
-    def grip(self, target, rate=40.0, squeeze=3.0, lag_thr=5.0, pose=None):
+    def grip(self, target, rate=40.0, squeeze=3.0, lag_thr=5.0, pose=None, hold=None):
+        hold = HOLD_ERR if hold is None else max(2.0, min(12.0, float(hold)))   # per object (cartons firmer)
         """Close (or open) the gripper HERE on the Pi in a fast local loop and stop the moment it is blocked.
         2026-12-07, the gripper ground loudly at every grasp: the laptop's close loop needs ~0.2 s per step over the
         phone hotspot, so after the fingers met the object the command kept running 13-31 deg into it for 1.6-2.6 s
@@ -370,8 +371,8 @@ class Controller:
                 # 갈리는 소리 안 나게)" -> ONE settle: the hold is set to where the fingers really are now + HOLD_ERR,
                 # both ways (rigid: back off from the squeeze; soft carton that gave way: follow it in once), and then
                 # left alone for the whole carry. No further squeezing from the laptop.
-                if m2 is not None and abs(sgn * (final - m2) - HOLD_ERR) > 0.5:
-                    final = min(180.0, max(5.0, m2 + sgn * HOLD_ERR))
+                if m2 is not None and abs(sgn * (final - m2) - hold) > 0.5:
+                    final = min(180.0, max(5.0, m2 + sgn * hold))
                     with self.arm.lock:
                         for _ in range(2):
                             self.arm.dev.Arm_serial_servo_write(6, final, 150)
@@ -504,7 +505,7 @@ def make_handler(ctrl, html_path, dry_run):
             elif self.path == "/api/grip":
                 self._json(ctrl.grip(float(data.get("target", 170)), float(data.get("rate", 40)),
                                      float(data.get("squeeze", 3)), float(data.get("lag", 5)),
-                                     data.get("pose")))
+                                     data.get("pose"), data.get("hold")))
             else:
                 self.send_error(404)
 

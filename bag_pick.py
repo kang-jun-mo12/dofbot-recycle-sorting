@@ -861,7 +861,8 @@ def main():
             # 2026-11-27 the user asked for a FULL close on the Picnic; 2026-11-30: "모터 갈리는 소리가 엄청 나서
             # 좀 살살 잡도록" - commanding 172 against a carton that stops the fingers at ~70-100 stalls the servo
             # for the whole carry. Now: stop when held, then PICNIC_SQUEEZE degrees more (firm, not stalled).
-            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE)
+            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE,
+                                   hold=M.CARTON_HOLD)          # firmer for cartons (22:16 nearly slipped out)
             # 2026-12-12 (user: "그냥 그걸 없애는 건"): no judging by the closing angle any more (21:38 a good hold was
             # dropped by it). Whether the carton is really held is checked after the straight lift (lift check:
             # free fingers follow the probe squeeze) and by the plate photo after the set-down.

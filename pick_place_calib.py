@@ -985,7 +985,13 @@ GRIP_STEP, GRIP_DT, GRIP_LEAD = 8.0, 0.02, 13.0
 GRIP_RATE, GRIP_LAG = 100.0, 9.0    # 2026-12-07 user: 45 deg/s too slow, grinding solved -> 100 deg/s (full close ~1.4 s; free lag ~6 deg), stop at > 9
 
 
-def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900):
+# user 2026-12-12 22:16: the Picnic "너무 약하게 잡아서 빠질려고 해" with the common hold (real reading + 5). A carton
+# gives a little under the fingers, so cartons are held this many degrees past the reading (everything else stays at
+# teleop_server.HOLD_ERR 5; a sustained +10 made the servo grind, 12-12 20:3x)
+CARTON_HOLD = 8.0
+
+
+def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900, hold=None):
     """SLOW, SMOOTH close that stops when the fingers stop following (user 2026-12-07: the gripper motor was
     "엄청 세고 빠르게" and kept grinding; another team closes a few degrees at a time and takes "the output did not
     follow the input" as held).
@@ -1003,8 +1009,11 @@ def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900):
     # ON THE PI (teleop_server /api/grip): ~80 reads a second, stop within ~40 ms of contact, hold at reading +
     # squeeze. The loop below stays only as a fallback for an old server.
     try:
-        g = rq("/grip", {"target": float(limit), "rate": GRIP_RATE, "squeeze": float(squeeze), "lag": GRIP_LAG,
-                         "pose": [round(v, 2) for v in pose_of(start)]})
+        req = {"target": float(limit), "rate": GRIP_RATE, "squeeze": float(squeeze), "lag": GRIP_LAG,
+               "pose": [round(v, 2) for v in pose_of(start)]}
+        if hold is not None:
+            req["hold"] = float(hold)                    # degrees past the real finger reading while carrying
+        g = rq("/grip", req)
     except Exception as e:                               # noqa: BLE001 - old server without /api/grip
         g = {"ok": False, "error": f"{e.__class__.__name__}"}
     if g.get("ok"):
@@ -1530,7 +1539,8 @@ def main():
         GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, SQUEEZE_FIRM)   # firm on the thin wall
         print(f"   closed on the cup wall; gripper reads {get()['servos'][5]:.1f}")
     elif not a.soft:    # ALWAYS stop at contact + squeeze: a blind full close stalls the servo, gears grind
-        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, a.squeeze if a.squeeze is not None else SQUEEZE_FIRM)
+        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, a.squeeze if a.squeeze is not None else SQUEEZE_FIRM,
+                            hold=CARTON_HOLD if getattr(a, "box", False) else None)   # cartons held firmer
     else:
         GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 172, SQUEEZE_FIRM)
         send(pose(wx, wy, z, pp, GRIP), 650, extra=0.15)

@@ -40,8 +40,8 @@ EDGE_CLIP_MIN = 0.6      # an edge piece YOLO did not see must be a carton by CL
 # user 2026-12-12: "사이드에 있는 피크닉도 다른 외부 종이팩 잡는 것처럼 clip이랑 sam 규칙 이용해서" - most failures were
 # cartons at the SIDES of the plate (20:40-20:43: (8.4, 20.0) measured 4.7 x 5.9 x 11.5 / 5.2 x 8.0 x 8.7 from the YOLO
 # outline, empty grips), while the edge cartons (SAM2.1 outline + CLIP + trimmed box fit) were picked well ->
-# a carton this many degrees or more off the robot's forward line always goes the edge way
-SIDE_SAM_DEG = 45.0
+# 2026-12-12 (user: "어느 위치든 항상 같은 방식"): EVERY standing carton goes that way now (was: only 45 deg or more
+# off the robot's forward line, SIDE_SAM_DEG)
 EDGE_MAX_PX = 560        # edge group box limit (real edge cartons 380-450 px, table clutter 680-710; was 700)
 CARTON_MAX = 15.0        # a measured carton side longer than this is not a carton we can take (17:20: white table)
 CARTON_MIN_R = 9.0       # base nearer than this to the robot: not reachable (the pick script also needs r > 9)
@@ -752,11 +752,9 @@ class Collector:
                 o["mask"] = cut
             else:
                 f = box_measure.fit_box(o["mask"], r2p, o["xy0"])
-                wf = box_measure.off_plate(img, o["mask"]) if img is not None else 0.0
                 bear = abs(float(np.degrees(np.arctan2(o["xy0"][1], o["xy0"][0]))))
-                side = img is not None and bear >= SIDE_SAM_DEG
-                if side:
-                    # user 2026-12-12: side carton -> the edge rule (SAM2.1 outline, CLIP on it, trimmed box fit)
+                if img is not None:
+                    # user 2026-12-12: every carton -> the edge rule (SAM2.1 outline, CLIP on it, trimmed box fit)
                     m2 = self._sam_outline(o, objs, img)
                     f2 = c = None
                     if m2 is not None:
@@ -767,38 +765,23 @@ class Collector:
                             if tok:
                                 c = scene_yolo.classify(tok, [cv2.approxPolyDP(cnt, 1.5, True).reshape(-1, 2).tolist()])[0]
                         except Exception as e:                 # noqa: BLE001
-                            self._log(f"   side carton at r {o['r']:.1f}: CLIP failed ({e.__class__.__name__}: {e})")
+                            self._log(f"   carton at r {o['r']:.1f}: CLIP failed ({e.__class__.__name__}: {e})")
                         top = sorted(c["kind_p"].items(), key=lambda t: -t[1]) if c else []
                         cw = (f"CLIP " + " ".join(f"{a} {b:.2f}" for a, b in top[:2]) + f" none {c['none_p']:.2f}") \
                             if c else "CLIP -"
                         # the KIND is YOLO's (sure: >= 0.9 carton); CLIP on the SAM outline only vetoes "not an
                         # object" - 20:49 the side Picnic's SAM outline was "bottle 0.53 / carton 0.44" by CLIP
                         if c and c["none_p"] > scene_yolo.NONE_DROP:
-                            self._log(f"   side carton at r {o['r']:.1f} ({bear:.0f} deg): SAM2.1 outline is not an "
+                            self._log(f"   carton at r {o['r']:.1f} ({bear:.0f} deg): SAM2.1 outline is not an "
                                       f"object by CLIP ({cw}) -> YOLO outline kept")
                         else:
                             f2, cut = box_measure.fit_box_trim(m2, r2p, o["xy0"])
-                            self._log(f"   side carton at r {o['r']:.1f} ({bear:.0f} deg): YOLO outline "
+                            self._log(f"   carton at r {o['r']:.1f} ({bear:.0f} deg): YOLO outline "
                                       f"{box_measure.describe(f)} | SAM2.1 outline {box_measure.describe(f2)} | {cw}")
                     if f2 is not None and (f2["iou"] >= 0.85 or f2["iou"] > f["iou"]):
                         f, o["mask"] = f2, cut
                         edge = True
-                        o["why"] = o.get("why", "") + " | side: SAM2.1 + CLIP"
-                    elif f["iou"] >= 0.85:
-                        edge = True                             # base-on-the-plate check below
-                elif wf > 0.35 and f["iou"] < 0.9:
-                    # user 16:05 / 16:55: a carton ON the plate at its edge sticks out over the white table in
-                    # the photo; when YOLO's outline then fits a box badly (leaks into the table), try a SAM2.1
-                    # outline + spill-tolerant fit and keep whichever fits a box better. A good YOLO outline
-                    # (>= 0.9) is kept as it is ("잘 detect 했을 때 결과가 안 좋아지면 안 됨").
-                    m2 = self._sam_outline(o, objs, img)
-                    if m2 is not None:
-                        f2, cut = box_measure.fit_box_trim(m2, r2p, o["xy0"])
-                        self._log(f"   carton at r {o['r']:.1f}: {wf:.0%} white table around it, YOLO outline "
-                                  f"{box_measure.describe(f)} | SAM2.1 outline {box_measure.describe(f2)}")
-                        if f2["iou"] > f["iou"]:
-                            f, o["mask"] = f2, cut
-                            edge = True
+                        o["why"] = o.get("why", "") + " | SAM2.1 + CLIP"
                     if f["iou"] >= 0.85:
                         edge = True                             # base-on-the-plate check below
         except Exception as e:                                 # noqa: BLE001  measuring is an extra

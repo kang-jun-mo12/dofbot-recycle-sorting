@@ -376,7 +376,7 @@ class Controller:
                         for _ in range(2):
                             self.arm.dev.Arm_serial_servo_write(6, final, 150)
                             time.sleep(0.005)
-                    m = m2
+                m = m2                                             # report where the fingers really are
             s = base[:5] + [final]
             self._new_seg(s, 120)
             self.last, self.last_t = s, time.time()

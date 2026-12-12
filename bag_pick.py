@@ -71,13 +71,8 @@ CUP_LYING = {"past": 2.2, "pitch": 56.0, "tip_z": -0.62, "cz": 0.53}
 # slanted 63 deg, so the fingers hold the body about 1 cm past its middle), fingertips down at the plate (model
 # -1.1 cm), gripper open ~34. Before this the lying bottle used an untaught top grasp: 1 success in 3 tries.
 BOTTLE_LYING = {"past": 2.0, "pitch": 62.7, "tip_z": -1.1, "cz": 0.18}
-# user 2026-12-10: with the base fixed (BASE_OFFSET_DEG) only the vinyl bundle still came down a little to the
-# robot's RIGHT of its middle -> its grip point alone moves this far to the robot's LEFT (counter-clockwise,
-# perpendicular to the line from the base)
-VINYL_LEFT = 0.0   # was 1.5 (14:07, to the robot's LEFT). 16:45 "위치로 통합해": now M.base_extra (3 deg ~ 1 cm) for all
-# user 2026-12-10 (same run): the fingers also came down "로봇 안쪽으로 많이" - too close to the robot -> the vinyl's
-# grip point also moves this far OUT along the line from the base
-VINYL_OUT = 0.0
+# (VINYL_LEFT / VINYL_OUT removed 2026-12-12: the "too close to the robot" of 12-10 is the slanted-finger offset,
+#  now the same geometric rule for every bag at every place - see "finger middle on the body centre")
 KNOT_Z = 0.5       # knot point back-projected at this fraction of the height (was 0.8, see knot_centre)
 # lying Yoplait cup with its OPENING FACING THE ROBOT (user 2026-12-10, corrected the same day: "그리퍼를 수직으로 90도
 # 돌려서 구멍에 하나 넣고 요플레 위쪽으로 집게 하나가 밖으로 빠져있어서 잡도록"): the wrist is turned so the fingers
@@ -109,7 +104,6 @@ PICNIC_SQUEEZE = 10.0                    # degrees past first contact for the ly
                                          # vertical grip holds the stiff lower edges; 10 deg more gave a "뚝" click)
 PICNIC_DIMS = (4.8, 3.8, 11.9)          # width, thickness, length (cm)
 BOX_MIN_IOU = 0.85                      # measured carton size trusted above this overlap (box_measure)
-CARTON_LEFT = 1.0                       # user 2026-12-10 16:00: cartons were gripped slightly to the robot's right (blue one: a finger went into its opening)
 BOX_SPARE = 0.1                         # refuse only cartons wider than 5.9 cm (15:44: the pink BR measured 5.0-5.8 over
                                         # several photos and had been carried fine at 14:59 - 5.4 refused it)
 # user 2026-12-07: the open fingers (6 cm) have only 0.6 cm to spare on each side of the 4.8 cm carton, and with the
@@ -120,7 +114,7 @@ BOX_SPARE = 0.1                         # refuse only cartons wider than 5.9 cm 
 # descent does not push the carton sideways. The fingers' grip point hangs behind the fingertip by
 # PICNIC_DEPTH * cos(pitch) (= the taught 1.7 cm at pitch 61, 0 when vertical).
 PICNIC_DEPTH = 1.7 / math.cos(math.radians(61.0))
-PICNIC_MAX_HOLD = 126.0                 # hold command above this = the fingers closed past a 3.8-4.8 cm carton
+# (PICNIC_MAX_HOLD is now M.hold_angle(measured width) + 1 at the grasp: 126 for the 3.8 cm side, as before)
                                         # (112 was too tight: the centred vertical grips of 18:02 held at 110-111,
                                         # command 113-115, and were let go - "잡았다 바로 놓는데"; the lift check
                                         # after lifting is the main guard against edge-only grips)
@@ -623,9 +617,6 @@ def main():
                       f"({c[0]:.1f}, {c[1]:.1f}), short axis {math.degrees(math.atan2(short[1], short[0])):.0f} deg, "
                       f"IoU {iou:.2f} (outline rectangle: ({c0[0]:.1f}, {c0[1]:.1f}), {Ls0:.1f} x {Ll0:.1f} cm, "
                       f"{np.linalg.norm(c - c0):.1f} cm off)")
-                # user 2026-12-10 16:00: the lying BR carton (and the standing blue one) were gripped a little to the
-                # robot's RIGHT -> CARTON_LEFT cm to the robot's left (counter-clockwise)
-                # (the carton-only left shift is now the position-dependent M.base_extra in M.pose(), 16:45)
                 if fb["standing"]:
                     print(f"   NOTE: the measured box is taller ({H:.1f}) than wide - it may be STANDING")
                 if Ls > SPAN - BOX_SPARE:
@@ -697,9 +688,6 @@ def main():
             cv2.imwrite(os.path.join(HERE, "cam_ref", "vinyl_knot.jpg"), dbg[y0:kpx[1] + 300, x0:kpx[0] + 300])
         except Exception:
             pass
-        u_ = base / np.linalg.norm(base)
-        base = base + np.array([-u_[1], u_[0]]) * VINYL_LEFT + u_ * VINYL_OUT
-        print(f"   {VINYL_LEFT} cm to the robot's left, {VINYL_OUT} cm away from the robot -> ({base[0]:.1f}, {base[1]:.1f})")
     elif a.bottle_lying:
         print(f"lying bottle: footprint centre ({base[0]:.1f}, {base[1]:.1f}), {Ls:.1f} x {Ll:.1f} cm, fingers across it")
     elif a.picnic:
@@ -795,6 +783,17 @@ def main():
             grip = max(SPAN / 2 * cz + 0.4, M.closed_lift(wobj, p) + wobj / 2 * cz + 0.4) + dz
         if hole:
             grip = HOLE["top"] + dz
+        if not TAUGHT and not hole:
+            # 2026-12-12 (user: "집게 중앙이 몸통 중앙으로", the same rule everywhere): the slanted fingers hold the
+            # bag between the fingertip height and its top, and that part of the finger lies (height / tan pitch)
+            # back toward the robot from the tip. So the tip goes that far OUT from the body centre - more where the
+            # pitch is flat (far out), ~0 straight down (near the base). Was: tip on the centre at every pitch.
+            hm = (grip + H) / 2                              # middle of the part of the bag between the fingers
+            out = max(0.0, hm - grip) / math.tan(math.radians(max(p, 1.0)))
+            g = g + g / np.linalg.norm(g) * out
+            p = M.pitch_for(g[0], g[1], [M.Z0 + 1.0], near=p)
+            print(f"   finger middle on the body centre: fingertip {out:.1f} cm further out (pitch {p}, bag {H:.1f} cm "
+                  f"high, grip {grip:.1f})")
         PL = M.plate_at(g[0], g[1])                          # the real plate there (plate_map.json)
         zg = PL + grip
         p = M.pitch_for(g[0], g[1], [zg], near=p)
@@ -864,6 +863,7 @@ def main():
             # 좀 살살 잡도록" - commanding 172 against a carton that stops the fingers at ~70-100 stalls the servo
             # for the whole carry. Now: stop when held, then PICNIC_SQUEEZE degrees more (firm, not stalled).
             CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE)
+            PICNIC_MAX_HOLD = M.hold_angle(Ls) + 1.0          # from the MEASURED width (3.8 cm -> 126, as before)
             if CLOSE > PICNIC_MAX_HOLD:
                 # closed further than the carton is wide: only its edge / corner is between the fingers
                 M.send(pose_r(g[0], g[1], z, pz, OPEN, roll), 300, extra=0.1)
@@ -881,10 +881,15 @@ def main():
             # stayed on the plate) -> a firmer hold for the rigid bottle
             CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172,
                                    BOTTLE_SQUEEZE if a.bottle_lying else SQUEEZE)
-            if a.white and CLOSE < VINYL_MIN_CLOSE:
+            # 2026-12-12: only where a finger can reach the robot's base plate (inner fingertip within BASE_CLEAR + 1
+            # of the base axis). Far out a thick bundle squeezed to 113-116 was a real grip (21:03, rejected twice).
+            near_base = math.hypot(g[0], g[1]) - SPAN / 2 < BASE_CLEAR + 1.0
+            if a.white and near_base and CLOSE < VINYL_MIN_CLOSE:
                 # the fingers stopped far too early for a soft bundle -> caught on something hard (the base plate)
                 M.send(pose_r(g[0], g[1], z, pz, OPEN, roll), 300, extra=0.1)
-                M.send(pose_r(g[0], g[1], z + 3.0, pz, OPEN, roll), 400, extra=0.05)
+                qz = M.reach_pitch(math.hypot(g[0], g[1]), z + 3.0, pz)          # up (flatter if it must be)
+                if qz is not None:                    # 21:04: z + 3 at the same pitch was out of reach -> crash
+                    M.send(pose_r(g[0], g[1], z + 3.0, qz, OPEN, roll), 400, extra=0.05)
                 M.arm_up()
                 raise SystemExit(f"fingers stopped at {CLOSE - 5:.0f} deg - too early for a vinyl bundle "
                                  f"(command {CLOSE:.0f} < {VINYL_MIN_CLOSE:.0f}): caught on something hard, not carried - start again from "

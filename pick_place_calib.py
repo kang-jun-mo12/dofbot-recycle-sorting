@@ -581,16 +581,6 @@ def fit_standing_box(objmask, xy0, dims=(4.8, 3.8), H=11.9):
 
 
 BOX_MIN_IOU = 0.85       # measured box size trusted above this overlap (edge-of-plate / mixed outlines: 0.75-0.89)
-CARTON_LEFT = 1.0        # user 2026-12-10 16:00: cartons were gripped slightly to the robot's right (the blue one so far that one finger went into its opening -> >= ~1 cm)
-
-
-def carton_left(x, y):
-    """user 2026-12-10: cartons at -26 deg (blue) / +20 deg (BR) were gripped ~1 cm to the robot's right, but with the
-    full 1.0 cm the standing milk carton at +61 deg was gripped to the LEFT (16:35) -> full up to +20 deg, 0 at +60"""
-    ang = math.degrees(math.atan2(y, x))
-    return CARTON_LEFT * min(1.0, max(0.0, (60.0 - ang) / 40.0))
-
-
 BOX_TAUGHT_H = 11.9      # the standing-carton grasp was taught on the 11.9 cm Picnic (fingertip 8.8 up = 0.74 H)
 BOX_SPARE = 0.1          # refuse only narrow sides over 5.9 cm (measurements vary +-0.4; the pink BR, measured
                          # 5.0-5.8, was carried fine at 14:59)
@@ -1109,11 +1099,14 @@ OBJECTS = {
     # said to keep the gripper's position RELATIVE TO THE BOTTLE, not the joint angles ->
     #   fingertip 2.25 cm beyond the bottle axis (radial), 4.9 cm above the plate, pitch 47, gripper wide open (15);
     #   sideways offset -0.4 cm = calibration noise, ignored. Gripper axis crosses the bottle axis at 7.3 cm (its top).
-    # Where the arm cannot hold that pose (very close to the base) the 2026-11-26 near-base demo is used instead
-    # (UPRIGHT_NEAR: tip 3.7 past, 2.6 above the plate, pitch 59.5, pulled 0.8 cm toward the robot).
     # user 2026-12-12: "요구르트 병 잡을 때 0.5cm 안쪽으로 하고 아래로 1cm 해서 잡도록" -> fingertip 4.9 -> 3.9 cm above
     # the plate, and the whole grip 0.5 cm further OUT (pull -0.5) so the bottle sits deeper between the fingers
-    "yakult": {"height": 7.5, "grasp": "upright", "tip_past": 2.25, "tip_z": 3.9, "pitch": 47.0, "open": 6, "pull": -0.5},
+    # 2026-12-12 (user: no position-specific rules) every upright grasp is ONE geometry: the gripper's reference point
+    # (GRIP_IN back from the open fingertip along its axis) on the object's axis at grip_h above the plate. grip_h is
+    # read off the grasps the user approved: Yakult tip 2.75 past / 3.9 up at pitch 47 -> 3.9 + 4.0 sin 47 = 6.8 above
+    # Z0, i.e. 9.3 above the REAL plate there (plate_map: Z0 is ~2.5 above the real plate at r 19-22, where all three
+    # upright grasps were taught). grip_h is measured from the real plate (plate_at), the same at every place.
+    "yakult": {"height": 7.5, "grasp": "upright", "grip_h": 9.3, "pitch": 47.0, "open": 6},
     # user 2026-12-07: the finger that goes INTO the cup caught the rim edge -> open wider (12 instead of 30, spread
     # ~5.9 cm): the inner finger then goes in ~0.4 cm from the cup axis (1.7 cm clear of the wall) and the outer
     # one stays ~3 cm outside the rim, instead of 1.45 / 2.9 cm with the old opening
@@ -1132,26 +1125,27 @@ OBJECTS = {
     #   axis crosses the carton axis at 10.6 cm, just under its 11.9 cm top), coming straight down around the top;
     #   the wrist was turned (servo 5 = 116.5) toward the carton's faces -> box: the wrist is turned so the fingers
     #   close across the carton's NARROW side, parallel to its faces (base edge from the outline, box_base_edge).
-    "picnic": {"height": 11.9, "grasp": "upright", "tip_past": 1.75, "tip_z": 8.8, "pitch": 47.0, "open": 6,
-               "pull": 0.0, "box": True},
+    # 2026-12-12: tip 8.8 up at pitch 47 -> grip_h 11.7 above Z0 = 14.2 above the real plate on the 11.9 cm Picnic (scaled with the
+    # measured height); the fingertips still go past the box's far face (BOX_TIP_BEYOND)
+    "picnic": {"height": 11.9, "grasp": "upright", "grip_h": 14.2, "pitch": 47.0, "open": 6, "box": True},
     "paper": {"height": 4.0, "grasp": "top", "sphere": True},                          # 4 cm paper ball
     # user 2026-12-10: Yoplait cup turned UPSIDE DOWN (opening on the plate, 6.2 square rim at the bottom, 4.3 round
     # bottom on top, 5.5 tall) -> "몸통 옆으로 잡기": the Yakult's upright side grasp scaled to the cup - fingers
     # straddle the body across the radial line, tips 3.5 cm up (body ~5 cm wide there) and 2.8 cm past the axis
     # (radius ~2.5), pitch 47 -> the gripper axis crosses the cup axis at ~6.5 cm, just over its 5.5 cm top
-    "yoplait_upside": {"height": 5.5, "grasp": "upright", "tip_past": 2.8, "tip_z": 3.5, "pitch": 47.0, "open": 6,
-                       "pull": 0.0,
-                       # 14:33 cup at r 10 (fit axis 3.4 cm further out than the outline method): "그리퍼 더 로봇 쪽으로
-                       # 와야하고 더 깊게 해서 잡아야" -> close to the base the grip comes 1.5 cm toward the robot, 1 cm lower
-                       # 14:42 "높이가 높아 아래로 1.5cm 정도 더" -> near_dz 1.0 + 1.5 = 2.5 (fingertip 1.0 above the plate)
-                       # 14:49 "1cm 더 내려서" -> 3.5 (fingertip at the modelled plate; the user still saw it high)
-                       "near_r": 15.0, "near_pull": 1.5, "near_dz": 3.5},
+    # 2026-12-12: tip 2.8 past / 3.5 up at pitch 47 (held at r 18, 12-10 14:23) -> grip_h 6.4 above Z0 = 8.9 above the real plate.
+    # The "closer than r 15: 1.5 cm toward the robot, 3.5 cm lower" rule tuned at r 10 straight ahead is GONE (at
+    # -25 deg / r 12-15 it put the gripper on the robot side of the cup and pushed it away 3 times)
+    "yoplait_upside": {"height": 5.5, "grasp": "upright", "grip_h": 8.9, "pitch": 47.0, "open": 6},
 }
 # upright grasp taught 2026-11-26 close to the base (episode 'dd'); the fallback where the newer pose is out of reach
 BALL_OUT = 0.75    # paper ball: grip this much further from the robot than the silhouette centre (see top grasp)
                    # 14:31 with 0: held by the robot-side end; 17:06 with 1.5 (ball at r 20.7, +38 deg): held by the
                    # FAR side (user: "뒤쪽으로 해서 잡았어 로봇 기준 먼 곳으로") -> halfway
-UPRIGHT_NEAR = {"tip_past": 3.7, "tip_z": 2.6, "pitch": 59.5, "pull": 0.8}
+# gripper reference point for upright grasps: this far back from the OPEN fingertip along the gripper axis (cm). The
+# three upright grasps that work all have it on the object axis: Yakult 2.75 / cos 47 = 4.0, Yoplait upside-down
+# 2.8 / cos 47 = 4.1, standing Picnic with the far-face rule 2.8-3.2 / cos 47 = 4.1-4.7 (2026-12-12)
+GRIP_IN = 4.0
 BOX_TIP_BEYOND = 0.2      # standing carton: fingertips this far past its FAR face (user 2026-12-10 18:4x, see the plan)
 
 
@@ -1183,15 +1177,11 @@ def main():
     ap.add_argument("--rim-gap", type=float, default=None, help="rim: finger spread with the gripper open, cm (5.5)")
     ap.add_argument("--grasp", choices=["auto", "top", "side", "upright", "rim"], default="auto",
                     help="force top / side grasp; upright = standing bottle near the base, taught by hand (episode 'dd')")
-    ap.add_argument("--pull", type=float, default=None,
-                    help="upright grasp: move the grip this many cm toward the robot (yakult preset: 0.8)")
-    ap.add_argument("--tip-past", type=float, default=None,
-                    help="upright: fingertip this far beyond the bottle axis, horizontally along the radial line, cm "
-                         "(default 3.7; yakult preset 2.25)")
-    ap.add_argument("--tip-z", type=float, default=None,
-                    help="upright: fingertip height above the plate, cm (default 2.6; yakult preset 4.9)")
+    ap.add_argument("--grip-h", type=float, default=None,
+                    help="upright: height above the plate where the gripper reference point (GRIP_IN back from the "
+                         "fingertip) meets the object axis, cm (default 0.9 x height; yakult 6.8)")
     ap.add_argument("--pitch", type=float, default=None,
-                    help="upright: preferred gripper pitch, deg (default 59.5; yakult preset 47)")
+                    help="upright: preferred gripper pitch, deg (default 47)")
     ap.add_argument("--open", type=float, default=None, help="gripper value when open for a top grasp (default 30; 6 = widest)")
     ap.add_argument("--inset", type=float, default=2.0, help="top grasp: object centre this far inside the fingers from the tip, cm")
     ap.add_argument("--squeeze", type=float, default=None,
@@ -1214,13 +1204,11 @@ def main():
             if getattr(a, k, None) in (None, "auto"):
                 setattr(a, k, v)
         print(f"object preset '{a.object}': {OBJECTS[a.object]}")
-    if a.pull is None:
-        a.pull = 0.0
     if a.rim_gap is None:
         a.rim_gap = 5.5
-    for k, v in UPRIGHT_NEAR.items():                # options not given and not in the preset: the 2026-11-26 demo
-        if k != "pull" and getattr(a, k) is None:
-            setattr(a, k, v)
+    if a.pitch is None:
+        a.pitch = 47.0
+    a.tip_past = a.tip_z = 0.0                       # set by the upright geometry below
     sphere_obj = bool(a.object and OBJECTS[a.object].get("sphere"))
     H = a.height
     if not a.dry:
@@ -1246,12 +1234,9 @@ def main():
                                  f"gripper ({GAP:.1f} cm) cannot go around it")
             # taught on the 11.9 cm Picnic: fingertip 8.8 up, gripper axis crossing the carton axis at 10.7 (0.9 H)
             # -> the same fractions of the measured height (at least 3 cm up: the fingers must not hit the plate)
-            a.tip_z = max(3.0, a.tip_z * bh / BOX_TAUGHT_H)
-            # user 2026-12-10 16:00: the blue milk carton (and the lying BR carton) were gripped a little to the
-            # robot's RIGHT -> the grip point moves CARTON_LEFT cm to the robot's left (counter-clockwise)
-            # (the carton-only left shift is now the position-dependent base_extra in pose(), 16:45)
-            print(f"   measured carton {nlen:.1f} x {wlen:.1f} x {bh:.1f} cm -> fingertip {a.tip_z:.1f} cm up "
-                  f"(taught 8.8 on the 11.9 cm Picnic)")
+            a.grip_h = a.grip_h * bh / BOX_TAUGHT_H
+            print(f"   measured carton {nlen:.1f} x {wlen:.1f} x {bh:.1f} cm -> grip height {a.grip_h:.1f} cm "
+                  f"(14.2 on the 11.9 cm Picnic)")
     rad = np.array([wx, wy]) / math.hypot(wx, wy)
     cdir = np.array([-rad[1], rad[0]])               # fingers close across the radial direction
     across = width * abs(face @ cdir) + depth * abs(np.array([-face[1], face[0]]) @ cdir)
@@ -1263,9 +1248,12 @@ def main():
     if a.grip_z is not None:
         grip = a.grip_z
     kind = "SIDE grasp (tall object)" if tall else "top grasp"
-    if upright:
-        grip = a.tip_z
-        kind = f"UPRIGHT grasp (taught): tip {a.tip_past:.1f} cm past the axis, pitch ~{a.pitch:.0f}"
+    if upright and not rim:
+        if a.grip_h is None:
+            a.grip_h = 0.9 * H
+        grip = a.grip_h - GRIP_IN * math.sin(math.radians(a.pitch))
+        kind = (f"UPRIGHT grasp: gripper point ({GRIP_IN:.0f} cm in from the tip) on the object axis {a.grip_h:.1f} cm "
+                f"up, pitch ~{a.pitch:.0f}")
     if rim:
         grip = H - 2.0                               # refined below (pinch height)
         kind = (f"RIM grasp (open cup): wrist turned 90 deg, inner finger in the cup, outer finger under the rim "
@@ -1278,8 +1266,8 @@ def main():
     if a.dry and not rim and not upright and not tall:
         return
     # the REAL plate under the object (plate_map.json, hand-touched 2026-12-07: model z -0.9 near the base .. +1.4
-    # far out, NOT the old Z0 2.4). Only the paper ball's grip is set from it: the standing grasps (bottle, cup rim,
-    # carton) were taught relative to Z0 and work as taught, so they keep Z0.
+    # far out, NOT the old Z0 2.4). The paper ball and (2026-12-12) the upright grasps use it; the side / rim grasps
+    # still keep Z0.
     PL_REAL = plate_at(wx, wy)
     PL = PL_REAL if sphere_obj else Z0
     print(f"   real plate here at model z {PL_REAL:.2f} (old Z0 {Z0})")
@@ -1363,34 +1351,21 @@ def main():
         # keep the TAUGHT GEOMETRY, not the taught numbers: in the demo the gripper axis crossed the bottle
         # axis at 2.6 + 3.7 * tan(59.5) = 9.0 cm (= the bottle's top). Close to the base the pitch must be
         # steeper, so the tip goes less far past the axis (fixed 3.7 cm at 67.5 deg only caught the rim).
-        if reach_pitch(r_obj + a.tip_past, PL + a.tip_z, a.pitch, pmin=a.pitch - 12, pmax=a.pitch + 12) is None \
-                and not getattr(a, "box", False) \
-                and reach_pitch(r_obj + UPRIGHT_NEAR["tip_past"], PL + UPRIGHT_NEAR["tip_z"], UPRIGHT_NEAR["pitch"]) is not None:
-            print(f"   taught pose (tip {a.tip_z:.1f} cm up, pitch {a.pitch:.0f}) is out of reach at r {r_obj:.1f} "
-                  f"-> the near-base demo instead")
-            a.tip_past, a.tip_z, a.pitch, a.pull = (UPRIGHT_NEAR[k] for k in ("tip_past", "tip_z", "pitch", "pull"))
-            grip = a.tip_z
-        npre = OBJECTS.get(a.object or "", {})
-        if "near_r" in npre and r_obj < npre["near_r"]:
-            a.pull += npre["near_pull"]
-            a.tip_z -= npre["near_dz"]
-            grip = a.tip_z
-            print(f"   close to the base (r {r_obj:.1f} < {npre['near_r']:.0f}): grip {npre['near_pull']:.1f} cm toward the "
-                  f"robot and {npre['near_dz']:.1f} cm lower -> fingertip {a.tip_z:.1f} cm above the plate")
-        zg = PL + a.tip_z
-        cross = a.tip_z + a.tip_past * math.tan(math.radians(a.pitch))   # 9.0 cm near-base demo / 7.3 cm 2026-11-30
-        past = a.tip_past
+        # 2026-12-12 (user: "어느 위치든 항상 같은 방식"): the near-base demo fallback, the per-object "closer than r 15"
+        # offsets and --pull are gone. ONE geometry: the gripper point GRIP_IN back from the open fingertip sits on
+        # the object axis at grip_h; only the pitch depends on the place (the reachable pitch nearest the preferred
+        # one) and the fingertip follows from it (steeper near the base -> tip less far past the axis and lower).
         pg = a.pitch
-        for _ in range(4):
+        for _ in range(6):
+            past = GRIP_IN * math.cos(math.radians(pg))
+            tz = a.grip_h - GRIP_IN * math.sin(math.radians(pg))
             tx, ty = rad * (r_obj + past)
-            pg = pitch_for(tx, ty, [zg], near=pg)
-            past = min(5.0, max(1.5, (cross - a.tip_z) / math.tan(math.radians(max(pg, 1.0)))))   # far away (shallow pitch): stay within 1.5-5 cm
-        # user 2026-11-27: grip the standing Yakult a LITTLE closer to the robot (it was pushed away / missed:
-        # r 16.7 -> 15.0 -> 12.6 over 3 tries). The whole grip moves --pull cm toward the base.
-        past -= a.pull
+            pg = pitch_for(tx, ty, [PL_REAL + tz], near=pg)
+        past = GRIP_IN * math.cos(math.radians(pg))
+        a.tip_z = grip = a.grip_h - GRIP_IN * math.sin(math.radians(pg))
+        zg = PL_REAL + a.tip_z                       # heights from the REAL plate (plate_map), not the old flat Z0
         a.tip_past = past                            # also used for the drop offset (axis = tip - past)
         tx, ty = rad * (r_obj + past)
-        pg = pitch_for(tx, ty, [zg], near=pg)
         if getattr(a, "box", False) and LAST.get("box_dims") is not None:
             # user 2026-12-10 18:4x: "집게가 로봇 가까운 쪽 면 말고 먼 면 쪽으로 더 들어가서" - the taught 1.75 cm past the
             # axis stops short of the far face when the carton's WIDE side lies along the approach (4.8 / 2 = 2.4):
@@ -1437,10 +1412,11 @@ def main():
                       f"{side} side ({diff:.0f} deg off its faces)")
         zh = Z0 + max(H + 3.0, 10.6)                 # 10.6 = the 2026-11-26 demo's hover (tip 2.6 + 8)
         hx, hy, zh, ph = hover_for(tx, ty, zh, pg, zh_min=Z0 + H + 1.0)
-        print(f"   tip {a.tip_past:.1f} cm past the axis: r {r_obj + a.tip_past:.1f}, {a.tip_z:.1f} cm above the plate, pitch {pg} (hover {ph}); axis crossing {cross:.1f} cm")
+        print(f"   tip {a.tip_past:.1f} cm past the axis: r {r_obj + a.tip_past:.1f}, {a.tip_z:.1f} cm above the plate, pitch {pg} (hover {ph}); "
+              f"gripper point {a.tip_past - GRIP_IN * math.cos(math.radians(pg)):+.1f} cm from the axis, {a.grip_h:.1f} cm up")
         OPEN = a.open if a.open is not None else 30
         if a.dry:
-            print(f"   gripper tip at ({tx:.1f}, {ty:.1f}); bottle axis ({rad[0] * r_obj:.1f}, {rad[1] * r_obj:.1f}); pulled {a.pull:.1f} cm toward the robot")
+            print(f"   gripper tip at ({tx:.1f}, {ty:.1f}); object axis ({rad[0] * r_obj:.1f}, {rad[1] * r_obj:.1f})")
             return
         wx, wy = tx, ty
         slow_to(pose(hx, hy, zh, ph, OPEN))

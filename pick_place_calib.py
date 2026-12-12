@@ -1111,7 +1111,9 @@ OBJECTS = {
     #   sideways offset -0.4 cm = calibration noise, ignored. Gripper axis crosses the bottle axis at 7.3 cm (its top).
     # Where the arm cannot hold that pose (very close to the base) the 2026-11-26 near-base demo is used instead
     # (UPRIGHT_NEAR: tip 3.7 past, 2.6 above the plate, pitch 59.5, pulled 0.8 cm toward the robot).
-    "yakult": {"height": 7.5, "grasp": "upright", "tip_past": 2.25, "tip_z": 4.9, "pitch": 47.0, "open": 6, "pull": 0.0},
+    # user 2026-12-12: "요구르트 병 잡을 때 0.5cm 안쪽으로 하고 아래로 1cm 해서 잡도록" -> fingertip 4.9 -> 3.9 cm above
+    # the plate, and the whole grip 0.5 cm further OUT (pull -0.5) so the bottle sits deeper between the fingers
+    "yakult": {"height": 7.5, "grasp": "upright", "tip_past": 2.25, "tip_z": 3.9, "pitch": 47.0, "open": 6, "pull": -0.5},
     # user 2026-12-07: the finger that goes INTO the cup caught the rim edge -> open wider (12 instead of 30, spread
     # ~5.9 cm): the inner finger then goes in ~0.4 cm from the cup axis (1.7 cm clear of the wall) and the outer
     # one stays ~3 cm outside the rim, instead of 1.45 / 2.9 cm with the old opening

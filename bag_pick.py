@@ -114,7 +114,6 @@ BOX_SPARE = 0.1                         # refuse only cartons wider than 5.9 cm 
 # descent does not push the carton sideways. The fingers' grip point hangs behind the fingertip by
 # PICNIC_DEPTH * cos(pitch) (= the taught 1.7 cm at pitch 61, 0 when vertical).
 PICNIC_DEPTH = 1.7 / math.cos(math.radians(61.0))
-# (PICNIC_MAX_HOLD is now M.hold_angle(measured width) + 1 at the grasp: 126 for the 3.8 cm side, as before)
                                         # (112 was too tight: the centred vertical grips of 18:02 held at 110-111,
                                         # command 113-115, and were let go - "잡았다 바로 놓는데"; the lift check
                                         # after lifting is the main guard against edge-only grips)
@@ -863,18 +862,9 @@ def main():
             # 좀 살살 잡도록" - commanding 172 against a carton that stops the fingers at ~70-100 stalls the servo
             # for the whole carry. Now: stop when held, then PICNIC_SQUEEZE degrees more (firm, not stalled).
             CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE)
-            # closed past the carton's THINNEST measured side (the smaller of width and height) = not on its body.
-            # 21:38 bug: from the 4.8 width alone the limit was 109 and a good hold at 111 was dropped
-            PICNIC_MAX_HOLD = M.hold_angle(min(Ls, H)) + 1.0  # 4.8 x 3.8 Picnic -> 126, as before
-            if CLOSE > PICNIC_MAX_HOLD:
-                # closed further than the carton is wide: only its edge / corner is between the fingers
-                M.send(pose_r(g[0], g[1], z, pz, OPEN, roll), 300, extra=0.1)
-                qz = M.reach_pitch(math.hypot(g[0], g[1]), z + 3.0, pz)          # up (near the base: flatter)
-                if qz is not None:
-                    M.send(pose_r(g[0], g[1], z + 3.0, qz, OPEN, roll), 400, extra=0.05)
-                M.arm_up()
-                raise SystemExit(f"fingers closed to {CLOSE:.0f} (> {PICNIC_MAX_HOLD:.0f}): only the carton's "
-                                 f"edge was between them - back at rest, start again from a new photo")
+            # 2026-12-12 (user: "그냥 그걸 없애는 건"): no judging by the closing angle any more (21:38 a good hold was
+            # dropped by it). Whether the carton is really held is checked after the straight lift (lift check:
+            # free fingers follow the probe squeeze) and by the plate photo after the set-down.
             # (2026-12-07: +4 deg more hold for the carry was tried and removed - with the lift probe on top the
             # gripper got commanded ~20 deg into the carton and clicked again ("모터 문제 다시 발생"); the slipping
             # was the too-shallow grip, fixed with CLOSE_EXT_SCALE)

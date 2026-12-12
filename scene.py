@@ -33,10 +33,10 @@ def calib_from_image(img):
     """camera pose from the plate markers in THIS photo -> pixel->robot function (like camera_pose_check)"""
     dflt, K, D = C.load_default()
     found = C.detect(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
-    res = C.pose_from_markers(found, dflt["markers"]["corners_plate_cm"], K, D)
+    res = C.pose_robust(found, dflt["markers"]["corners_plate_cm"], K, D)   # 2 markers: turn-only (12-12)
     if res is None:
         return None
-    rv, tv, err, used = res
+    rv, tv, err, used, _method = res
     R1, _ = cv2.Rodrigues(rv)
     link = dflt["plate_to_robot"]
     Mpr, tpr = np.array(link["R"]), np.array(link["t_cm"])

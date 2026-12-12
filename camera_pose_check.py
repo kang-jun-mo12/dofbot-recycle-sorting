@@ -59,6 +59,56 @@ def pose_from_markers(found, corners_plate, K, D):
     return rv.ravel(), tv.ravel(), err, ids
 
 
+# user 2026-12-12: "시험 때는 마커 2개만 보일 수도 있어서 되게끔". A free 6-DOF fit to two markers is loose (tested on
+# 91 photos of 12-10/12-12 against the 3-4 marker pose: 0.2-1.1 cm mean, up to 4.2 cm off on the plate). The camera
+# sits on a fixed mount: between good poses its CENTRE moved 0.02 cm (median), at most 0.87 - a knock mostly TURNS it.
+# So with 2 markers only the turn is fitted and the centre is kept from the last good pose: 0.03-0.06 cm mean, worst
+# 1.0 cm; after the 12-12 ~22:00 knock (34 px, centre 0.6-0.8 cm) 0.2 cm mean, 0.5 worst.
+TWO_MARKER_MAX_FIT_PX = 3.0
+
+
+def last_camera_centre():
+    """(centre in plate cm, rvec) of the last good pose (camera_current.json), or None"""
+    try:
+        cur = json.load(open(os.path.join(HERE, "camera_current.json")))
+        return np.array(cur["position_plate_cm"], float), np.array(cur["rvec_plate_to_camera"], float).ravel()
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def pose_turn_only(found, corners_plate, K, D, centre, rv0):
+    """camera turn fitted to the visible markers with the camera CENTRE fixed -> (rv, tv, fit px, ids)"""
+    from scipy.optimize import least_squares
+    ids = [i for i in sorted(found) if str(i) in corners_plate]
+    obj = np.vstack([np.c_[np.array(corners_plate[str(i)]), np.zeros(4)] for i in ids])
+    px = np.vstack([found[i] for i in ids])
+
+    def res(r):
+        R, _ = cv2.Rodrigues(r)
+        q = cv2.fisheye.projectPoints(obj.reshape(-1, 1, 3), r, -R @ centre, K, D)[0].reshape(-1, 2)
+        return (q - px).ravel()
+    s = least_squares(res, np.asarray(rv0, float).ravel())
+    R, _ = cv2.Rodrigues(s.x)
+    err = float(np.sqrt(np.mean(np.sum(s.fun.reshape(-1, 2) ** 2, 1))))
+    return s.x, (-R @ centre).ravel(), err, ids
+
+
+def pose_robust(found, corners_plate, K, D):
+    """3+ markers: full fit. 2 markers: turn-only fit around the last good camera centre (when it fits within
+    TWO_MARKER_MAX_FIT_PX), else the full fit. Returns (rv, tv, err, ids, method) or None."""
+    ids = [i for i in sorted(found) if str(i) in corners_plate]
+    if not ids:
+        return None
+    if len(ids) == 2:
+        last = last_camera_centre()
+        if last is not None:
+            rv, tv, err, used = pose_turn_only(found, corners_plate, K, D, *last)
+            if err <= TWO_MARKER_MAX_FIT_PX:
+                return rv, tv, err, used, "2 markers: turn fitted, camera centre kept"
+    rv, tv, err, used = pose_from_markers(found, corners_plate, K, D)
+    return rv, tv, err, used, f"{len(used)} markers"
+
+
 def make_warp_maps(rv_from, tv_from, rv_to, tv_to, K, D, size=(2592, 1944), out_size=None):
     """cv2.remap maps that turn an image taken with pose `from` into the view of pose `to`
     (exact for points on the plate, z = 0; above the horizon the pure rotation is used)"""
@@ -116,14 +166,16 @@ def main():
     want = sorted(int(i) for i in dflt["markers"]["corners_plate_cm"])
     seen = sorted(i for i in found if i in want)
     print(f"markers found: {seen} of {want}")
-    if len(seen) < a.min_markers:
+    res = pose_robust(found, dflt["markers"]["corners_plate_cm"], K, D)
+    two_ok = res is not None and res[4].startswith("2 markers: turn")
+    if len(seen) < a.min_markers and not two_ok:
         missing = [i for i in want if i not in seen]
         raise SystemExit(f"CAMERA CALIBRATION NOT RELIABLE: only {len(seen)} of {len(want)} plate markers visible "
                          f"(hidden: {missing}). Uncover the plate corners (papers / objects / hands) and run again.")
-    res = pose_from_markers(found, dflt["markers"]["corners_plate_cm"], K, D)
     if res is None:
         raise SystemExit("no plate markers visible: raise the arm / clear the corners and try again")
-    rv, tv, err, used = res
+    rv, tv, err, used, method = res
+    print(f"pose: {method} (fit {err:.2f} px)")
     if len(used) < 2:
         print("WARNING: only one marker visible - the pose is rough")
     d = dflt["camera_pose"]
@@ -141,7 +193,7 @@ def main():
     cur = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "image": os.path.relpath(src, HERE),
            "rvec_plate_to_camera": rv.tolist(), "tvec_cm": tv.tolist(), "position_plate_cm": C1.tolist(),
            "turn_deg_vs_default": turn, "move_cm_vs_default": move, "marker_shift_px": float(shift),
-           "markers_used": used, "fit_px": err}
+           "markers_used": used, "fit_px": err, "method": method}
     json.dump(cur, open(os.path.join(HERE, "camera_current.json"), "w"), indent=1)
     # robot coordinates, once the plate -> robot link is known
     link = dflt.get("plate_to_robot")

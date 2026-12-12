@@ -100,6 +100,13 @@ def http_json(url, body=None, timeout=1.0):
         return json.load(r)
 
 
+
+def _separate_object(q):
+    """an object YOLO itself is sure of (>= CLIP_SKIP_CONF) and that is not a carton: never a piece of a carton
+    (2026-12-12 23:29: a cup_upside_down / cup_lying next to a standing Picnic was swallowed by its SAM outline)"""
+    return (q.get("src") == "yolo" and float(q.get("conf") or 0.0) >= scene_yolo.CLIP_SKIP_CONF
+            and "carton" not in str(q.get("yolo_raw") or q.get("yolo_cls") or q.get("cls")))
+
 class MjpegReader:
     """keeps the latest JPEG of a Pi MJPEG stream (one long-lived connection, reconnects on errors)"""
 
@@ -556,8 +563,17 @@ class Collector:
         separate "vinyl_bundle"); a colour paper caught next to it is cut away. None when it fails."""
         try:
             u = o["mask"].astype(bool).copy()
+            # user 2026-12-12 23:3x: "겹친 거 따로 처리하게 해서 따로 보게 해야 ... 저런 식으로 생긴 게 없잖아" - a
+            # standing Picnic and the white cup touching it became ONE SAM outline (4.8 x 11.4 "lying", the cup then
+            # dropped as "part of" it). A touching detection is only taken in when it may be a piece of this carton;
+            # one YOLO is sure is a separate non-carton object stays out, and its outline is cut from SAM's answer.
+            others = []
             for q in objs:
-                if q is not o and (cv2.dilate(q["mask"].astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)[u].any():
+                if q is o or not (cv2.dilate(q["mask"].astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)[u].any():
+                    continue
+                if _separate_object(q):
+                    others.append(q["mask"].astype(bool))
+                else:
                     u |= q["mask"].astype(bool)
             x, y, w, h = cv2.boundingRect(u.astype(np.uint8))
             if box is not None:
@@ -572,6 +588,8 @@ class Collector:
             if "error" in r:
                 raise RuntimeError(r["error"])
             m = cv2.imread(pout, 0) > 0
+            for om in others:                                     # a separate object next to it is not the carton
+                m &= ~(cv2.dilate(om.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
             hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
             for lo, hi in scene.PAPER_HSV.values():               # colour paper caught in the mask: cut it away
                 pm = cv2.morphologyEx(cv2.inRange(hsv, lo, hi), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
@@ -788,7 +806,9 @@ class Collector:
                             f2, cut = box_measure.fit_box_trim(m2, r2p, o["xy0"])
                             self._log(f"   carton at r {o['r']:.1f} ({bear:.0f} deg): YOLO outline "
                                       f"{box_measure.describe(f)} | SAM2.1 outline {box_measure.describe(f2)} | {cw}")
-                    if f2 is not None and (f2["iou"] >= 0.85 or f2["iou"] > f["iou"]):
+                    # 23:29: SAM's outline (cup swallowed) fitted a box 0.86, YOLO's own 0.97 - and SAM's was taken
+                    # because it passed 0.85. SAM replaces YOLO only when it fits a box about as well or better.
+                    if f2 is not None and f2["iou"] >= f["iou"] - 0.03 and (f2["iou"] >= 0.85 or f2["iou"] > f["iou"]):
                         f, o["mask"] = f2, cut
                         edge = True
                         o["why"] = o.get("why", "") + " | SAM2.1 + CLIP"
@@ -939,7 +959,7 @@ class Collector:
         cartons = [o for o in objs if o.get("box") is not None and str(o["cls"]) in ("carton_standing", "carton_lying")]
         drop = []
         for q in objs:
-            if any(q is c for c in cartons):
+            if any(q is c for c in cartons) or _separate_object(q):   # 23:29: a sure cup next to a carton is a cup
                 continue
             for c in cartons:
                 inside = float((q["mask"] & c["mask"]).sum()) / max(1, int(q["mask"].sum()))

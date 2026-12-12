@@ -825,14 +825,19 @@ class Collector:
         # nearly the same outline - so it was not "close to" the Picnic and the fingertips went 4.7 cm past its axis
         # (r 28) into nothing. Now EVERY carton is also fitted with each known size; the outline decides (same
         # IoU rule as before), not how close the free measurement came.
-        kn = box_measure.known_match(f) or next(iter(box_measure.KNOWN_BOXES), None)
+        close_ = box_measure.known_match(f)
+        kn = close_ or next(iter(box_measure.KNOWN_BOXES), None)
         if kn:
             try:
                 fk = box_measure.fit_known(o["mask"], r2p, f["c"], box_measure.KNOWN_BOXES[kn])
             except Exception as e:                             # noqa: BLE001
                 fk = None
                 self._log(f"   carton at r {o['r']:.1f}: {kn} size fit failed ({e.__class__.__name__}: {e})")
-            if fk is not None and fk["iou"] >= f["iou"] - 0.06:
+            # user 2026-12-12 23:2x: "방금 피크닉이었어" - right in front of the base (bottom edge of the fisheye frame)
+            # a standing Picnic was measured 3.6 x 5.6 x 10.7 (IoU 0.97); its real size fitted 0.89 < 0.97 - 0.06, so
+            # the wrong 5.6 front made the wrist turn 90 deg. A measurement already within KNOWN_TOL of a known box
+            # IS that box whenever its real size still fits the outline decently (>= 0.85); others as before.
+            if fk is not None and (fk["iou"] >= f["iou"] - 0.06 or (close_ and fk["iou"] >= 0.85)):
                 self._log(f"   carton at r {o['r']:.1f}: measured {box_measure.describe(f)} ~ {kn} -> its real size: "
                           f"{box_measure.describe(fk)}, centre ({f['c'][0]:.1f}, {f['c'][1]:.1f}) -> "
                           f"({fk['c'][0]:.1f}, {fk['c'][1]:.1f})")

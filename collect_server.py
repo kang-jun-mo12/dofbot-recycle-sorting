@@ -809,7 +809,12 @@ class Collector:
         # user 2026-12-10 18:4x "규격 맞춤": a carton measured close to a KNOWN size (box_measure.KNOWN_BOXES, e.g. the
         # Picnic) is fitted again with that size fixed - only its place and turn are measured. Kept only if the
         # fixed box still matches the outline about as well (otherwise it is some other carton: measured size stays)
-        kn = box_measure.known_match(f)
+        # 2026-12-12 21:44: a standing Picnic at the plate's left edge (r 23, 67 deg, camera 35 cm off to the side) was
+        # measured 5.3 x 7.4 x 8.8 (IoU 0.92) - seen that obliquely a short fat box and the tall thin Picnic make
+        # nearly the same outline - so it was not "close to" the Picnic and the fingertips went 4.7 cm past its axis
+        # (r 28) into nothing. Now EVERY carton is also fitted with each known size; the outline decides (same
+        # IoU rule as before), not how close the free measurement came.
+        kn = box_measure.known_match(f) or next(iter(box_measure.KNOWN_BOXES), None)
         if kn:
             try:
                 fk = box_measure.fit_known(o["mask"], r2p, f["c"], box_measure.KNOWN_BOXES[kn])

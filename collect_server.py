@@ -742,6 +742,7 @@ class Collector:
     def _measure_one(self, o, objs, cal, img, r2p, box_measure):
         """one carton: box fit (+ SAM / hull when the outline is bad), pose, base on the plate"""
         edge = bool(o.get("edge_sam"))
+        mask0 = o["mask"].copy()                           # YOLO's own outline (for the second opinion below)
         try:
             pass
             if edge:
@@ -787,6 +788,7 @@ class Collector:
         except Exception as e:                                 # noqa: BLE001  measuring is an extra
             self._log(f"   carton at r {o['r']:.1f}: size not measured ({e.__class__.__name__}: {e})")
             return
+        raw_iou = f["iou"]                                 # how box-like the outline itself is
         if f["iou"] < 0.85:
             # 15:44: YOLO left the opened top of the blue milk carton out of its outline (IoU 0.67) -> measure
             # the outline's convex hull (a box's silhouette is convex) and keep it if it fits better
@@ -831,6 +833,13 @@ class Collector:
             elif fk is not None:
                 self._log(f"   carton at r {o['r']:.1f}: {kn} size fits worse (IoU {fk['iou']:.2f} vs {f['iou']:.2f}) "
                           f"- keeping the measured size")
+        # user 2026-12-12: "모든 걸 무조건 yolo로 판단하는 게 아니고" + "항상 다 판단하기엔 오래 걸리고 기준이 애매" ->
+        # YOLO is asked again ONLY when the measured shape contradicts it: its outline is not box-like by itself
+        # (needed the convex hull) AND the known carton size does not explain it either. Then CLIP on YOLO's own
+        # outline decides the kind (21:44-21:47: a vinyl bundle was "carton_lying", outline IoU 0.75, Picnic size
+        # 0.64, CLIP vinyl / snack bag twice). A box-like outline or a known-size match keeps YOLO's word.
+        if raw_iou < 0.85 and not f.get("known") and self._second_opinion(o, mask0, cal, raw_iou):
+            return
         if max(f["a"], f["b"], f["h"]) > CARTON_MAX or float(np.hypot(*f["c"])) < CARTON_MIN_R:
             self._log(f"   carton at r {o['r']:.1f}: {box_measure.describe(f)}, base ({f['c'][0]:.1f}, "
                       f"{f['c'][1]:.1f}) - too big for a carton (> {CARTON_MAX:.0f} cm) or too close to the "
@@ -860,6 +869,31 @@ class Collector:
         o["r"] = float(np.hypot(*f["c"]))
         o["why"] = o.get("why", "") + f" | box {box_measure.describe(f)}"
 
+    def _second_opinion(self, o, mask0, cal, raw_iou):
+        """CLIP on YOLO's outline for a "carton" whose shape is not a box. True (o re-labelled, outline restored)
+        when CLIP's top kind is not carton; False keeps it a carton."""
+        try:
+            tok = (scene_yolo.LAST.get("det") or {}).get("token")
+            cnt = max(cv2.findContours(mask0.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)
+            c = scene_yolo.classify(tok, [cv2.approxPolyDP(cnt, 1.5, True).reshape(-1, 2).tolist()])[0]
+        except Exception as e:                                 # noqa: BLE001
+            self._log(f"   carton at r {o['r']:.1f}: second opinion failed ({e.__class__.__name__}: {e}) - kept")
+            return False
+        top = sorted(c["kind_p"].items(), key=lambda t: -t[1])
+        cw = " ".join(f"{a} {b:.2f}" for a, b in top[:2]) + f" none {c['none_p']:.2f}"
+        kind = top[0][0]
+        if kind == "carton" or kind not in scene_yolo.KIND_COLOUR:
+            self._log(f"   carton at r {o['r']:.1f}: outline not box-like (IoU {raw_iou:.2f}), CLIP {cw} -> stays a carton")
+            return False
+        pose = scene_yolo.guess_pose(kind, o["feat"], cal) if kind in scene_yolo.POSED else None
+        task, ycls = scene_yolo.to_class(kind, pose, "front" if kind == "snack_bag" else None)
+        self._log(f"   carton at r {o['r']:.1f}: outline not box-like (IoU {raw_iou:.2f}) and not the Picnic size -> "
+                  f"asked CLIP: {cw} -> {ycls} (was {o['cls']})")
+        o.update(cls=task, yolo_cls=ycls, colour=scene_yolo.KIND_COLOUR[kind], kind=kind,
+                 variant="front" if kind == "snack_bag" else None, mask=mask0, box=None, reclass=True)
+        o["why"] = o.get("why", "") + f" | not box-like -> CLIP {cw} -> {ycls}"
+        return True
+
     def _measure_cartons(self, objs, cal, img=None):
         """user 2026-12-10 (task 2 = generalisation): a carton's STANDING / LYING pose and its footprint centre come
         from its MEASURED box (box_measure) instead of the YOLO class: 15:16-15:19 an opened blue milk carton
@@ -880,10 +914,11 @@ class Collector:
                 continue
             r2p = r2p or box_measure.make_r2p(cal["K"], cal["D"], cal["rvec"], cal["tvec"])
             self._measure_one(o, objs, cal, img, r2p, box_measure)
-            if o.get("box") is None and not o.get("skip_why"):
+            if o.get("box") is None and not o.get("skip_why") and not o.get("reclass"):
                 continue                                   # measuring failed: try again on the next photo
             self.cache["carton"].append((key, {k: (o[k].copy() if isinstance(o[k], np.ndarray) else o[k])
-                                               for k in ("cls", "xy0", "r", "why", "box", "mask", "skip_why")
+                                               for k in ("cls", "xy0", "r", "why", "box", "mask", "skip_why",
+                                                         "yolo_cls", "colour", "kind", "variant", "reclass")
                                                if k in o}))
         # 15:56: the opened foil top of the blue milk carton was ALSO detected on its own (YOLO paper_ball -> CLIP
         # "bottle_lying") inside the carton's outline hull -> an object mostly inside a measured carton is that carton

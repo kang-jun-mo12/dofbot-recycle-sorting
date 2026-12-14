@@ -1039,11 +1039,10 @@ def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900, hold=None
         if g["result"] == "nomove":
             raise SystemExit("gripper did not move when told to close - stopped")
         if g["result"] == "held" and g["at"] < g.get("start", start) + 20:
-            # stopped almost at once: a finger is on the plate / the object's edge, not around the object
-            # (2026-12-07 a lying bottle "held at 46 deg after 0.3 s" and nothing was lifted)
-            rq("/servos", {"servos": [round(v, 2) for v in pose_of(start)], "ms": 300})
-            time.sleep(0.4)
-            raise SystemExit(f"fingers blocked right away at {g['at']:.0f} deg (plate?) - start again")
+            # stopped almost at once: maybe a finger on the plate / the object's edge (2026-12-07). User 2026-12-14:
+            # no judging whether it was gripped and letting go because of it - always carry on and try; a miss is
+            # picked again from the next photo. So only a note here (it used to open and stop).
+            print(f"   fingers stopped right away at {g['at']:.0f} deg (plate or edge?) - carrying on anyway")
         if g["result"] == "held":
             print(f"   held at {g['at']:.1f} deg after {g['elapsed']:.1f} s -> stopped there (command {g['final']:.1f})")
         else:
@@ -1672,12 +1671,10 @@ def main():
         send(pose(wx, wy, z, pp, GRIP), 500, extra=0.3)
         g = get()["servos"][5]
         print(f"   gripper was still open - closed again: reads {g:.1f}")
-    if (not rim and g > 165) or g < 60:     # closed on nothing (2026-11-27: Yakult missed but the run said "placed")
-        print("   gripper EMPTY - could not lift the object; going back to rest")
-        send(pose(wx, wy, z, pp, OPEN), 400, extra=0.1)
-        lift_clear()
-        go_rest()
-        raise SystemExit("could not lift: gripper closed on nothing")
+    if (not rim and g > 165) or g < 60:     # closed on nothing? (2026-11-27: a Yakult was missed)
+        # user 2026-12-14: no aborting on a "was it gripped" judgement - carry it to the paper and set it down
+        # anyway; if it was a miss the object is still on the plate and the next round picks it again
+        print("   gripper reads like empty - carrying on to the paper anyway (no mid-way judging)")
     held = z - PL_REAL                               # fingertip height above the object's bottom (real plate)
     zt = Z0 + max(held, 0.8)                         # set-down: object bottom on the paper (never below it)
     # drop point on the paper where the set-down pitch stays close to the grasp pitch (keeps the object upright)

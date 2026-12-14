@@ -270,6 +270,20 @@ def fat_middle(region, p2r, H):
     return p2r(np.c_[xs[::k], ys[::k]], H / 2).mean(0)
 
 
+def body_centre(region, p2r, H):
+    """a bag whose 情 glyph is not visible (2026-12-14: an unknown twisted orange wrapper was gripped "3 cm in
+    from the whiter end", beside the bag - the fingers closed on nothing). Grip the MIDDLE OF THE BODY: the area
+    centroid of the outline, moved to the nearest spot that lies well inside the outline (a bent or twisted bag's
+    centroid can fall outside it), back-projected at mid-height."""
+    m = region.astype(np.uint8)
+    ys, xs = np.nonzero(m)
+    cx, cy = xs.mean(), ys.mean()
+    dt = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+    deep = dt[ys, xs] >= 0.6 * dt[ys, xs].max()
+    k = int(np.argmin(np.where(deep, (xs - cx) ** 2 + (ys - cy) ** 2, np.inf)))
+    return p2r(np.array([[float(xs[k]), float(ys[k])]]), H / 2)[0]
+
+
 def knot_centre(region, p2r, H):
     """tied vinyl: user 2026-12-10 "가운데에 동그란 영역을 잡아야해" - the ROUND KNOT in the middle, not the area
     centroid. = the centre of the largest circle that fits inside the outline (the thickest, roundest spot), looked
@@ -703,9 +717,10 @@ def main():
         if hz is not None:
             base = c + longd * float((hz - c) @ longd)
             print(f"front side: 情 glyph found -> grip at it ({base[0]:.1f}, {base[1]:.1f})")
-        elif side:
-            base = c + longd * side * max(0.0, Ll / 2 - END_IN)
-            print("front side: 情 glyph not visible - 3 cm in from the whiter end")
+        else:
+            base = body_centre(region, p2r, H)
+            side = 0
+            print(f"front side: 情 glyph not visible - gripping the middle of the body ({base[0]:.1f}, {base[1]:.1f})")
     print(f"bag centre ({c[0]:.1f}, {c[1]:.1f}) r {np.linalg.norm(c):.1f}, {Ls:.1f} x {Ll:.1f} cm, short axis "
           f"{math.degrees(math.atan2(short[1], short[0])):.0f} deg; {a.target} paper at ({dx:.1f}, {dy:.1f})")
     print(f"'情' end: {'not found - gripping the middle' if not side else f'side {side:+d} (confidence {conf:.2f})'}"
@@ -936,10 +951,30 @@ def main():
         if held or beside:
             print("   lifted - carrying it (" + ("the fingers stopped on it" if held else "its old spot is behind the arm now") + ")")
             break
-        left = (obj_mask(photo()) > 0) & region
-        still = left.sum() / max(1, region.sum())
+        # 2026-12-14: an unknown ORANGE wrapper was missed (fingers closed on nothing) and pushed aside, yet this
+        # said "0% still lying": (1) the red mask hardly covered the orange bag even BEFORE the pick, so the share
+        # was always ~0; (2) the pushed bag lay just beside its old outline. Now the share is measured against
+        # what the same mask saw in the "before" photo (any bright/colourful thing if the colour mask sees too
+        # little of it), and when the fingers felt nothing the area around the old spot is checked too.
+        mfn = obj_mask
+        ref = (mfn(before) > 0) & region
+        if ref.sum() < 0.3 * region.sum():
+            mfn = any_mask
+            ref = (mfn(before) > 0) & region
+        now = mfn(photo()) > 0
+        still = (now & region).sum() / max(1, ref.sum())
         print(f"   {100 * still:.0f}% of the bag still lying on the plate ({time.time() - t0:.1f} s so far)")
         if still < 0.35:
+            if not held:          # no contact: was it pushed aside instead of lifted?
+                rpx = int(max(40, 0.5 * math.sqrt(region.sum())))          # ~ half the bag's size around it
+                near = cv2.dilate(region.astype(np.uint8), np.ones((2 * rpx + 1, 2 * rpx + 1), np.uint8)) > 0
+                bef = (mfn(before) > 0) & near & ~region          # other things already there before
+                moved = (now & near & ~region & ~bef).sum() / max(1, ref.sum())
+                if moved >= 0.5:
+                    print(f"   fingers felt nothing and {100 * moved:.0f}% of the bag now lies right beside its old "
+                          f"spot -> it was pushed, not lifted")
+                    M.send(pose_r(rc * math.cos(a1), rc * math.sin(a1), zc, pp, OPEN, roll), 900, extra=0.1)
+                    continue
             print("   lifted - carrying it")
             break
         M.send(pose_r(rc * math.cos(a1), rc * math.sin(a1), zc, pp, OPEN, roll), 900, extra=0.1)

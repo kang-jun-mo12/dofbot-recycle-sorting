@@ -1059,9 +1059,21 @@ class Collector:
         if tall:
             self._log(f"auto: {pick.get('yolo_cls') or pick['cls']} is tall ({self.HEIGHT[pick['cls']]:.1f} cm) "
                       f"- clearing it before the others")
+        # 2026-12-14: a standing cup "in the way" of the paper ball failed twice (rim grasp refused), then an
+        # unknown wrapper "in the way" of the cup was tried, and the paper ball never got its turn (user: "왜
+        # 종이공 잡기로 했는데 안잡고 이상한곳 잡은거야?") -> an object that has already failed once is no longer
+        # cleared first as a blocker; the object it blocks is picked instead
+        def tried(q):
+            return any(np.hypot(*(np.asarray(q["xy0"], float) - np.array(f[0]))) < 2.5 for f in self.failed)
         for _ in range(len(todo)):
             b = [q for q in self._blockers(pick, objs, cal)
                  if any(q is t for t in todo) and not any(q is c for c in chain) and q["cls"] in TASKS]
+            stuck = [q for q in b if tried(q)]
+            if stuck:
+                self._log("auto: " + ", ".join(q.get("yolo_cls") or q["cls"] for q in stuck)
+                          + f" stands in the way at the {pick['colour']} paper but failed before"
+                          f" -> not clearing it first, going for {pick.get('yolo_cls') or pick['cls']}")
+                b = [q for q in b if not tried(q)]
             if not b:
                 break
             chain.append(pick)

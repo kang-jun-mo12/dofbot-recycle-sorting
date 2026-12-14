@@ -1050,7 +1050,8 @@ GRIP_RATE, GRIP_LAG = 100.0, 9.0    # 2026-12-07 user: 45 deg/s too slow, grindi
 CARTON_HOLD = 8.0
 GRIP_FULL = 180.0         # 2026-12-14: the empty gripper really closes to ~178 at 180; the old limit 170 left a gap
                           # and the thin Yoplait wall slipped through ("no contact - closed to 166", 3 misses)
-CARRY_HOLD = CARTON_HOLD  # 2026-12-14: hold while carrying, every rigid grasp (+8 quiet; sustained +10 ground on 12-12)
+CARRY_HOLD = CARTON_HOLD
+TOPUP_MAX = 15.0          # top-ups after the lift: the fingers at most this far past their first contact reading  # 2026-12-14: hold while carrying, every rigid grasp (+8 quiet; sustained +10 ground on 12-12)
 
 
 def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900, hold=None):
@@ -1825,13 +1826,20 @@ def main():
     # user 2026-12-14 "힘 준 상태로 움직여야 ... 소리 안 나게": once lifted the object hangs in the fingers and a thin
     # wall / soft carton gives way a little, so the command - reading gap (= the grip force) shrinks below the hold.
     # ONE top-up back to reading + CARRY_HOLD (never more than that: a larger lasting gap is what ground)
+    # 16:50 Yakult: held at 121.4 / command 129.4, the soft bottle then gave way to 128.4 (gap 1.0 = almost no
+    # grip); one top-up to 136.4 and it gave way again to 132.8 (gap 3.6). User: "집게 힘을 강하게 ... 모터 갈리는 소리
+    # 안나게" -> up to 3 top-ups, each only back to reading + CARRY_HOLD (the quiet gap), and the fingers never more
+    # than TOPUP_MAX past where they first touched (a soft bottle must not be crushed)
     if not a.soft and GRIP < GRIP_FULL:
         try:
-            g_ = float(get()["servos"][5])
-            if 60 < g_ < GRIP_FULL - 3 and GRIP - g_ < CARRY_HOLD - 1.5:
-                GRIP = min(GRIP_FULL, g_ + CARRY_HOLD)
+            for k_ in range(3):
+                g_ = float(get()["servos"][5])
+                if not (60 < g_ < GRIP_FULL - 3 and GRIP - g_ < CARRY_HOLD - 1.5 and g_ < g + TOPUP_MAX):
+                    break
+                GRIP = min(GRIP_FULL, g_ + CARRY_HOLD, g + TOPUP_MAX + CARRY_HOLD)
                 send(pose(rc * math.cos(a0), rc * math.sin(a0), zc, pcar, GRIP), 250, extra=0.05)
-                print(f"   grip topped up after the lift: fingers at {g_:.1f} -> command {GRIP:.1f} (+{CARRY_HOLD:.0f})")
+                print(f"   grip topped up ({k_ + 1}): fingers at {g_:.1f} -> command {GRIP:.1f} (+{GRIP - g_:.1f})")
+                time.sleep(0.25)
         except Exception as e:                       # noqa: BLE001 - a missed top-up must not stop the carry
             print(f"   grip top-up skipped ({e.__class__.__name__})")
     print(f"3. lifted: fingertip {zc - Z0:.1f} cm above the plate (object bottom ~{zc - Z0 - held:.1f}), "

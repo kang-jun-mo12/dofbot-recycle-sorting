@@ -194,6 +194,9 @@ def covers(G, pt, slack=0.0):
     return cv2.pointPolygonTest(np.asarray(G, np.float32).reshape(-1, 1, 2), (float(pt[0]), float(pt[1])), True) > -slack
 
 
+SKIP_ON_PAPER = False     # 2026-12-14: objects on a colour paper are NOT skipped any more (see analyse)
+
+
 def on_small_paper(G, cam):
     """True if the object (outline G projected on the plate) lies over a remembered paper centre: the centre is
     inside the outline (2 cm slack) and close to the outline's camera-side end, where the object really stands
@@ -341,9 +344,12 @@ def analyse(img, cal=None, url=YOLO_URL):
         cnt_ = max(cv2.findContours(blob.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)
         G_ = cal["p2r"](cnt_.reshape(-1, 2)[::4].astype(float), 0.0)
         LAST["all"].append({"yolo_cls": d["cls"], "conf": d["conf"], "G": G_})
-        if on_small_paper(G_, np.asarray(cal["cam"][:2], float)):
+        # user 2026-12-14: "판 안에서 인식된거는 색종이랑 겹쳐있다고 알아서 제외하지 말고 다 옮기도록 해 사람이 물건
+        # 옮긴것은 알아서 다 빼주니까" - a standing Picnic put down on the blue paper was skipped as "already sorted".
+        # The people take every placed object off the paper, so whatever is on the plate is moved, papers or not.
+        if SKIP_ON_PAPER and on_small_paper(G_, np.asarray(cal["cam"][:2], float)):
             continue                                     # set on a (small) colour paper = already sorted
-        if np.mean(papers_big[blob] > 0) > 0.3:
+        if SKIP_ON_PAPER and np.mean(papers_big[blob] > 0) > 0.3:
             continue                                     # 이미 색종이 위 = 분류 끝난 물체
         ys, xs = np.nonzero(blob)
         cpx = np.array([xs.mean(), ys.mean()])

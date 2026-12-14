@@ -1110,7 +1110,7 @@ class Collector:
             # user 2026-12-10: a lying cup set down over the edge of the small red paper was picked again and again.
             # An object whose outline reaches onto its OWN 7 cm paper (within 3 cm of its centre) is already sorted.
             done = []
-            for q in todo:
+            for q in (todo if scene_yolo.SKIP_ON_PAPER else []):     # 2026-12-14: no "already sorted" skip
                 pc_ = scene_yolo.PAPERS.get(q["colour"])
                 if pc_ is None:
                     continue

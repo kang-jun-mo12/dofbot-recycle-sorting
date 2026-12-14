@@ -1676,8 +1676,12 @@ def main():
         GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, SQUEEZE_FIRM)   # firm on the thin wall
         print(f"   closed on the cup wall; gripper reads {get()['servos'][5]:.1f}")
     elif not a.soft:    # ALWAYS stop at contact + squeeze: a blind full close stalls the servo, gears grind
-        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, a.squeeze if a.squeeze is not None else SQUEEZE_FIRM,
-                            hold=CARTON_HOLD if getattr(a, "box", False) else None)   # cartons held firmer
+        # user 2026-12-14 "피크닉 집을 때 모터 갈리는 소리": a carton was seated with +10 (SQUEEZE_FIRM) for 0.3 s and then
+        # held at +8 (CARTON_HOLD) - seat it straight at the hold value (no brief +10 overshoot)
+        box_ = getattr(a, "box", False)
+        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170,
+                            a.squeeze if a.squeeze is not None else (CARTON_HOLD if box_ else SQUEEZE_FIRM),
+                            hold=CARTON_HOLD if box_ else None)   # cartons held firmer
     else:
         GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 172, SQUEEZE_FIRM)
         send(pose(wx, wy, z, pp, GRIP), 650, extra=0.15)

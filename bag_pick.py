@@ -192,31 +192,6 @@ def any_mask(img):
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
 
 
-def own_colour_mask(before, region):
-    """mask function for the bag's own colours: hue bins (saturated pixels) that are much more common inside its
-    outline than on the plate in a ring around it, in the "before" photo. None if it has no such colour."""
-    hsv = cv2.cvtColor(before, cv2.COLOR_BGR2HSV)
-    sat = (hsv[..., 1] >= 80) & (hsv[..., 2] >= 60)
-    rpx = int(max(40, 0.5 * np.sqrt(region.sum())))
-    ring = (cv2.dilate(region.astype(np.uint8), np.ones((2 * rpx + 1, 2 * rpx + 1), np.uint8)) > 0) & ~region
-    def hist(sel):
-        h = np.bincount(hsv[..., 0][sel & sat], minlength=180).astype(float) / max(1, sel.sum())
-        return np.convolve(np.r_[h[-2:], h, h[:2]], np.ones(5), "valid")      # +-2 bins, hue wraps around
-    hr, hg = hist(region), hist(ring)
-    bins = (hr > 3 * hg + 0.002) & (hr > 0.005)
-    if not bins.any():
-        return None
-    lut = bins.astype(np.uint8) * 255
-    def mfn(img):
-        h_ = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        m = cv2.LUT(h_[..., 0], np.r_[lut, np.zeros(76, np.uint8)])
-        m[(h_[..., 1] < 80) | (h_[..., 2] < 60)] = 0
-        return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
-    if ((mfn(before) > 0) & region).sum() < 0.1 * region.sum():
-        return None
-    return mfn
-
-
 def white_mask(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(hsv, (0, 0, 140), (180, 70, 255))
@@ -951,11 +926,10 @@ def main():
                   220 * nst)
             r_, z_, q_ = up[nst - 1]
             mv = probe_empty(lambda gv: pose_r(r_ * math.cos(a0), r_ * math.sin(a0), z_, q_, gv, roll), CLOSE)
-            if mv > 4.5:                                  # free fingers follow the +6 almost fully
-                M.arm_up()
-                raise SystemExit(f"nothing in the gripper after lifting (fingers closed {mv:.0f} deg more freely) "
-                                 f"- back at rest, start again from a new photo")
-            print(f"   lift check: fingers moved {mv:.1f} deg when squeezed -> holding it")
+            # user 2026-12-14: once it has gripped, ALWAYS carry it and set it down on the paper; a miss is
+            # retried from a new photo afterwards (no aborting / letting go on the way)
+            print(f"   lift check: fingers moved {mv:.1f} deg when squeezed -> "
+                  + ("probably empty, carrying on to the paper anyway" if mv > 4.5 else "holding it"))
             up = up[nst:]
         if up:
             glide([pose_r(rr * math.cos(a0), rr * math.sin(a0), zz, q, CLOSE, roll) for rr, zz, q in up],
@@ -964,48 +938,15 @@ def main():
         M.send(pose_r(rc * math.cos(a1), rc * math.sin(a1), zc, pp, CLOSE, roll),
                max(700, 16 * abs(math.degrees(a1 - a0))), extra=0.1, tries=4)
         print(f"   carried at fingertip {zc - M.Z0:.1f} cm above the plate (pitch {pz} -> {pp}, r {rc:.1f})")
-        # Was it lifted? 2026-12-07: a lying bottle was HELD (fingers stopped at 120) and carried, but the photo
-        # said "39% still lying" - the arm, now pointing at the paper, covered the spot where the bottle had been -
-        # and the gripper was opened 19 cm up ("잡고 그냥 물건을 아래로 내려버리는데"). So:
-        #  - fingers stopped by something rigid -> it is in the gripper, carry on (the collector checks the plate
-        #    again afterwards and throws the episode away if the object is still there);
-        #  - the arm is over / beside the old spot -> the photo cannot tell, carry on;
-        #  - else (soft thing, spot in clear view) -> the photo decides, as before.
-        held = CLOSE < 172 - 5
-        beside = abs(math.degrees(a1 - a0)) < 30
-        if held or beside:
-            print("   lifted - carrying it (" + ("the fingers stopped on it" if held else "its old spot is behind the arm now") + ")")
-            break
-        # 2026-12-14: an unknown ORANGE wrapper was missed (fingers closed on nothing) and pushed aside, yet this
-        # said "0% still lying": the red mask hardly saw the orange bag even BEFORE the pick. The share is now
-        # measured against what the same mask saw in the "before" photo. If the colour mask sees too little of the
-        # bag, a mask of the bag's OWN hues is used (hues common in its outline but rare on the plate around it).
-        # (12:06 the first fix used "anything bright or colourful": the plate itself is bluish and half of it is
-        # lit brightly now -> "67% still lying" with the bag in the gripper -> it was let go in the air.)
-        mfn = obj_mask
-        ref = (mfn(before) > 0) & region
-        if ref.sum() < 0.3 * region.sum():
-            own = own_colour_mask(before, region)
-            if own is not None:
-                mfn = own
-                ref = (mfn(before) > 0) & region
-        now = mfn(photo()) > 0
-        still = (now & region).sum() / max(1, ref.sum())
-        print(f"   {100 * still:.0f}% of the bag still lying on the plate ({time.time() - t0:.1f} s so far)")
-        if still < 0.35:
-            if not held:          # no contact: was it pushed aside instead of lifted?
-                rpx = int(max(40, 0.5 * math.sqrt(region.sum())))          # ~ half the bag's size around it
-                near = cv2.dilate(region.astype(np.uint8), np.ones((2 * rpx + 1, 2 * rpx + 1), np.uint8)) > 0
-                bef = (mfn(before) > 0) & near & ~region          # other things already there before
-                moved = (now & near & ~region & ~bef).sum() / max(1, ref.sum())
-                if moved >= 0.5:
-                    print(f"   fingers felt nothing and {100 * moved:.0f}% of the bag now lies right beside its old "
-                          f"spot -> it was pushed, not lifted")
-                    M.send(pose_r(rc * math.cos(a1), rc * math.sin(a1), zc, pp, OPEN, roll), 900, extra=0.1)
-                    continue
-            print("   lifted - carrying it")
-            break
-        M.send(pose_r(rc * math.cos(a1), rc * math.sin(a1), zc, pp, OPEN, roll), 900, extra=0.1)
+        # (2026-12-07 a HELD lying bottle was already let go 19 cm up by this photo check - "잡고 그냥 물건을
+        # 아래로 내려버리는데" - and it was limited then; now it is gone.)
+        # user 2026-12-14 ("집은 행위를 했으면 그냥 쭉 집은 상태로 색종이 위에서 내려놓는 행동까지 무조건 하도록 해
+        # 그리고 나서 다시 시도해도 되는거잖아"): the photo check let a HELD chocopie bag (12:10, "47% still lying")
+        # and an orange wrapper (12:06) go in the air. A thin bag reads "no contact" even when held, and the photo
+        # is fooled by the arm, glare and pushed objects -> no judging here any more: always carry it to the paper
+        # and set it down. If it was a miss, the object is still on the plate and the next round picks it again.
+        print("   lifted - carrying it to the paper (no mid-air check)")
+        break
     else:
         M.arm_up()
         raise SystemExit("could not lift it - back at rest, start again from a new photo")

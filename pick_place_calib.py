@@ -1451,6 +1451,19 @@ def main():
         if keep[0] < 15:                                   # taught: the wrist stays at 90 when the wall is ~sideways
             diff, th, cd = keep
         outer_z, inner_z = hp + cd[2] * g2, hp - cd[2] * g2
+        # 2026-12-14 15:51: a square Yoplait turned ~45 deg -> the wrist rolls to close square on the wall, the finger
+        # line tilts and the inner finger came to 0.1 cm (refused 3 times, the arm never moved). The same rule
+        # everywhere: slide the pinch height up / down until both fingers fit between the bottom and the rim
+        lo_, hi_ = 0.6 - min(outer_z, inner_z), (H - 1.1) - max(outer_z, inner_z)     # 0.1 cm spare each side
+        if lo_ > 0 and lo_ <= hi_:
+            hp += lo_
+            print(f"   finger line tilted: pinch {lo_:.1f} cm higher so the lower finger clears the bottom")
+        elif hi_ < 0 and lo_ <= hi_:
+            hp += hi_
+            print(f"   finger line tilted: pinch {-hi_:.1f} cm lower so the upper finger stays under the rim")
+        if lo_ > 0 or hi_ < 0:
+            pg_ = pitch_for(Pxy[0], Pxy[1], [PL + hp], near=a.rim_pitch)
+            outer_z, inner_z = hp + cd[2] * g2, hp - cd[2] * g2
         if outer_z > H - 1.0 or inner_z < 0.5:
             raise SystemExit(f"rim grasp: fingers at {outer_z:.1f} / {inner_z:.1f} cm - would hit the rim or the bottom")
         best = (hp, pg_, th, cd, diff, outer_z, inner_z)

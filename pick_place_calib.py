@@ -1176,7 +1176,8 @@ OBJECTS = {
     # read off the grasps the user approved: Yakult tip 2.75 past / 3.9 up at pitch 47 -> 3.9 + 4.0 sin 47 = 6.8 above
     # Z0, i.e. 9.3 above the REAL plate there (plate_map: Z0 is ~2.5 above the real plate at r 19-22, where all three
     # upright grasps were taught). grip_h is measured from the real plate (plate_at), the same at every place.
-    "yakult": {"height": 7.5, "grasp": "upright", "grip_h": 9.3, "pitch": 47.0, "open": 6},
+    # user 2026-12-14: "요구르트병 잡을 때 전체적으로 안쪽으로 0.5cm 당겨서 잡도록 해 모든 위치에서", then "1cm로" -> 1.0
+    "yakult": {"height": 7.5, "grasp": "upright", "grip_h": 9.3, "pitch": 47.0, "open": 6, "inward": 1.0},
     # user 2026-12-07: the finger that goes INTO the cup caught the rim edge -> open wider (12 instead of 30, spread
     # ~5.9 cm): the inner finger then goes in ~0.4 cm from the cup axis (1.7 cm clear of the wall) and the outer
     # one stays ~3 cm outside the rim, instead of 1.45 / 2.9 cm with the old opening
@@ -1296,6 +1297,8 @@ def main():
     ap.add_argument("--grip-h", type=float, default=None,
                     help="upright: height above the plate where the gripper reference point (GRIP_IN back from the "
                          "fingertip) meets the object axis, cm (default 0.9 x height; yakult 6.8)")
+    ap.add_argument("--inward", type=float, default=None,
+                    help="upright: the whole grasp this many cm closer to the robot (along the radial line)")
     ap.add_argument("--pitch", type=float, default=None,
                     help="upright: preferred gripper pitch, deg (default 47)")
     ap.add_argument("--open", type=float, default=None, help="gripper value when open for a top grasp (default 30; 6 = widest)")
@@ -1501,12 +1504,15 @@ def main():
         # one) and the fingertip follows from it (steeper near the base -> tip less far past the axis and lower).
         box_roll = None
         pg = a.pitch
+        inw = float(a.inward or 0.0)                 # same shift at every place (radial, toward the robot)
         for _ in range(6):
-            past = GRIP_IN * math.cos(math.radians(pg))
+            past = GRIP_IN * math.cos(math.radians(pg)) - inw
             tz = a.grip_h - GRIP_IN * math.sin(math.radians(pg))
             tx, ty = rad * (r_obj + past)
             pg = pitch_for(tx, ty, [PL_REAL + tz], near=pg)
-        past = GRIP_IN * math.cos(math.radians(pg))
+        past = GRIP_IN * math.cos(math.radians(pg)) - inw
+        if inw:
+            print(f"   whole grasp {inw:.1f} cm closer to the robot (tip {past:.1f} cm past the axis)")
         a.tip_z = grip = a.grip_h - GRIP_IN * math.sin(math.radians(pg))
         zg = PL_REAL + a.tip_z                       # heights from the REAL plate (plate_map), not the old flat Z0
         a.tip_past = past                            # also used for the drop offset (axis = tip - past)

@@ -197,6 +197,27 @@ def covers(G, pt, slack=0.0):
 SKIP_ON_PAPER = False     # 2026-12-14: objects on a colour paper are NOT skipped any more (see analyse)
 
 
+def is_paper_itself(blob, hsv, cal):
+    """user 2026-12-14 (with SKIP_ON_PAPER off): the red colour PAPER itself was detected as a snack bag. A detection
+    is the paper itself when most of its pixels have that paper's colour, its centre is within 4 cm of where the
+    paper is remembered, and it is no bigger than the paper (a red chocopie bag ON the red paper is ~4x bigger)."""
+    ys, xs = np.nonzero(blob)
+    if len(xs) == 0 or not PAPERS:
+        return None
+    g = cal["p2r"](np.array([[xs.mean(), ys.mean()]], float), 0.0)[0]
+    for name, pc in PAPERS.items():
+        if float(np.hypot(*(g - np.asarray(pc, float)))) > 4.0:
+            continue
+        if len(xs) > 1.6 * PAPER_PX.get(name, 25000):
+            continue
+        m = cv2.inRange(hsv, *scene.PAPER_HSV[name])
+        if name == "red":
+            m |= cv2.inRange(hsv, *scene.PAPER_HSV["red2"])
+        if float(np.mean(m[ys, xs] > 0)) >= 0.6:
+            return name
+    return None
+
+
 def on_small_paper(G, cam):
     """True if the object (outline G projected on the plate) lies over a remembered paper centre: the centre is
     inside the outline (2 cm slack) and close to the outline's camera-side end, where the object really stands
@@ -347,6 +368,10 @@ def analyse(img, cal=None, url=YOLO_URL):
         # user 2026-12-14: "판 안에서 인식된거는 색종이랑 겹쳐있다고 알아서 제외하지 말고 다 옮기도록 해 사람이 물건
         # 옮긴것은 알아서 다 빼주니까" - a standing Picnic put down on the blue paper was skipped as "already sorted".
         # The people take every placed object off the paper, so whatever is on the plate is moved, papers or not.
+        pp_ = is_paper_itself(blob, hsv, cal)
+        if pp_:
+            print(f"   {d.get('cls')} {float(d.get('conf') or 0):.2f} is the {pp_} colour paper itself -> not an object", flush=True)
+            continue
         if SKIP_ON_PAPER and on_small_paper(G_, np.asarray(cal["cam"][:2], float)):
             continue                                     # set on a (small) colour paper = already sorted
         if SKIP_ON_PAPER and np.mean(papers_big[blob] > 0) > 0.3:

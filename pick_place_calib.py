@@ -1187,6 +1187,9 @@ BODY_MAX_FRAC = 0.75     # was 0.65 (7.7 on the Picnic) - raised with BODY_UP so
 # the middle of the fingers aims this far ABOVE the carton's middle (was the middle itself: tip 4.0 / fingers'
 # middle 6.0 cm up on the 11.9 cm Picnic; +1.5 gave tip 5.5 / 7.5, still too low)
 BODY_UP = 2.5
+# user 2026-12-14 (same time): "로봇팔 기준 바깥쪽으로 0.5cm만 더 보내서 ... 너무 지금 얕게 잡고있어" - after the body grip
+# is chosen (palm checks with the old depth), the fingertips go this much further out along the line from the robot
+BODY_DEEPER = 0.5
 # user 2026-12-12 23:1x: "집게가 오른쪽으로 치우쳐져서 몸통이 집게 안으로 다 안 들어왔어 ... 어느 위치든 집게 안에 들어와야".
 # The Picnic's wide side (4.8) in the 6.0 open gap left 0.6 cm a side: a ~1 cm arm error put a finger on the carton.
 # Log: wide squeezes came up empty 3 of 5 times at bearing ~-70, narrow ones (1.1 cm a side) held even with the
@@ -1504,13 +1507,14 @@ def main():
             else:
                 _sc, zz, q, mid, xp, zp, th_, df_, nm, wdt = best
                 box_roll = (th_, df_, f"{nm} ({wdt:.1f} cm)")
-                past, pg = xt, float(q)
+                past, pg = xt + BODY_DEEPER, float(q)
                 a.tip_past, a.tip_z, grip = past, float(zz), float(zz)
                 zg = PL_REAL + a.tip_z
                 tx, ty = rad * (r_obj + past)
+                pg = float(pitch_for(tx, ty, [zg], near=pg))      # 0.5 cm further out: nearest reachable pitch
                 print(f"   box {nl0:.1f} x {wl0:.1f} x {bh0:.1f}: squeeze the {nm} side ({wdt:.1f} cm, closing line "
-                      f"{df_:.0f} deg off its faces, wrist {90 + th_}); BODY grip - tip {past:.1f} cm past the axis (far face "
-                      f"{cen:.1f}), {zz:.1f} cm above the plate, pitch {q}; middle of the fingers {mid:.1f} cm up "
+                      f"{df_:.0f} deg off its faces, wrist {90 + th_}); BODY grip - tip {past:.1f} cm past the axis (+{BODY_DEEPER} "
+                      f"deeper; far face {cen:.1f}), {zz:.1f} cm above the plate, pitch {pg:.0f}; middle of the fingers {mid:.1f} cm up "
                       f"(aim {bh0 / 2 + BODY_UP:.1f} = carton middle {bh0 / 2:.1f} + {BODY_UP}); palm {xp:+.1f} cm from the axis, {zp:.1f} cm up (top {bh0:.1f})")
         if box_roll is not None:                       # chosen with the body grip above (side + wrist turn)
             ROLL = 90 + box_roll[0]

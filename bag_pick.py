@@ -852,7 +852,8 @@ def main():
             g = np.array([x_, y_])
             print(f"   slid in: fingertip {z - PL:.1f} cm above the plate"
                   + ("" if n_ >= len(pts) - 1 else f" (stopped early on contact, step {n_})"))
-            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 170, SQUEEZE)
+            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, M.GRIP_FULL, M.CARRY_HOLD,
+                                   hold=M.CARRY_HOLD)   # 2026-12-14: close all the way, hold +8 (quiet)
             print(f"   closed on the cup's top wall: gripper {CLOSE:.1f}")
         if not hole:
             t0 = time.time()
@@ -876,8 +877,8 @@ def main():
             # 2026-11-27 the user asked for a FULL close on the Picnic; 2026-11-30: "모터 갈리는 소리가 엄청 나서
             # 좀 살살 잡도록" - commanding 172 against a carton that stops the fingers at ~70-100 stalls the servo
             # for the whole carry. Now: stop when held, then PICNIC_SQUEEZE degrees more (firm, not stalled).
-            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172, PICNIC_SQUEEZE,
-                                   hold=M.CARTON_HOLD)          # firmer for cartons (22:16 nearly slipped out)
+            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, M.GRIP_FULL, M.CARRY_HOLD,
+                                   hold=M.CARRY_HOLD)          # firmer for cartons (22:16 nearly slipped out)
             # 2026-12-12 (user: "그냥 그걸 없애는 건"): no judging by the closing angle any more (21:38 a good hold was
             # dropped by it). Whether the carton is really held is checked after the straight lift (lift check:
             # free fingers follow the probe squeeze) and by the plate photo after the set-down.
@@ -887,8 +888,10 @@ def main():
         else:
             # lying bottle: +2 deg past contact let it slip out when lifted (2026-12-07: "held at 126", bottle
             # stayed on the plate) -> a firmer hold for the rigid bottle
-            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, 172,
-                                   BOTTLE_SQUEEZE if a.bottle_lying else SQUEEZE)
+            # user 2026-12-14 "그리퍼를 끝까지 닫고 그 힘을 유지 ... 모터 갈리는 소리는 안나게": close to GRIP_FULL
+            # (180: really shut; 170-172 left a gap), stopped by the object -> held at reading + CARRY_HOLD (+8)
+            CLOSE = M.gentle_close(lambda gv: pose_r(g[0], g[1], z, pz, gv, roll), OPEN, M.GRIP_FULL,
+                                   M.CARRY_HOLD, hold=M.CARRY_HOLD)
             # 2026-12-12: only where a finger can reach the robot's base plate (inner fingertip within BASE_CLEAR + 1
             # of the base axis). Far out a thick bundle squeezed to 113-116 was a real grip (21:03, rejected twice).
             near_base = math.hypot(g[0], g[1]) - SPAN / 2 < BASE_CLEAR + 1.0

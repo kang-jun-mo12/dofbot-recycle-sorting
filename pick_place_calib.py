@@ -1048,6 +1048,9 @@ GRIP_RATE, GRIP_LAG = 100.0, 9.0    # 2026-12-07 user: 45 deg/s too slow, grindi
 # gives a little under the fingers, so cartons are held this many degrees past the reading (everything else stays at
 # teleop_server.HOLD_ERR 5; a sustained +10 made the servo grind, 12-12 20:3x)
 CARTON_HOLD = 8.0
+GRIP_FULL = 180.0         # 2026-12-14: the empty gripper really closes to ~178 at 180; the old limit 170 left a gap
+                          # and the thin Yoplait wall slipped through ("no contact - closed to 166", 3 misses)
+CARRY_HOLD = CARTON_HOLD  # 2026-12-14: hold while carrying, every rigid grasp (+8 quiet; sustained +10 ground on 12-12)
 
 
 def gentle_close(pose_of, start, limit=170, squeeze=2.0, close_ms=900, hold=None):
@@ -1735,21 +1738,26 @@ def main():
             send(pose(wx, wy, z, pp, OPEN), 200, extra=0.05)
             print(f"   reached fingertip {z - Z0:.1f} cm (model) above the plate")
     time.sleep(0.2)
-    if a.snap:
+    if a.snap or rim:   # 2026-12-14: rim misses were not understood -> always a photo just before closing
         d_ = urllib.request.urlopen(f"http://{PI}:8090/external_full.jpg", timeout=10).read()
         open(os.path.join(HERE, "cam_ref", "pre_close.jpg"), "wb").write(d_)
         print(f"   photo before closing saved; servos {[round(v, 1) for v in get()['servos']]}")
     if rim:             # Yoplait standing: pinching ONE thin wall needs a FULL close (a light grip slipped,
         GRIP = 170      # 2026-11-26); the fingers almost meet, so the servo is not stalled hard
-        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170, SQUEEZE_FIRM)   # firm on the thin wall
+        # user 2026-12-14 15:53: "집고 힘을 그 상태 그대로 움직여서 제대로 못 옮기는데 ... 힘 준 상태로 움직여야" - the
+        # wall was held at the Pi's default reading + 5 for the carry. Now seated and held at CARRY_HOLD (+8, the
+        # carton value that stayed quiet on 12-14) and topped up once after the lift (below)
+        # user 2026-12-14 15:58: "그리퍼를 끝까지 닫고 그 힘을 유지하도록 해 근데 모터 갈리는 소리는 안나게" -> close to
+        # GRIP_FULL (fingers really meet); blocked earlier by the wall -> held at reading + CARRY_HOLD (quiet)
+        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, GRIP_FULL, CARRY_HOLD, hold=CARRY_HOLD)
         print(f"   closed on the cup wall; gripper reads {get()['servos'][5]:.1f}")
     elif not a.soft:    # ALWAYS stop at contact + squeeze: a blind full close stalls the servo, gears grind
         # user 2026-12-14 "피크닉 집을 때 모터 갈리는 소리": a carton was seated with +10 (SQUEEZE_FIRM) for 0.3 s and then
         # held at +8 (CARTON_HOLD) - seat it straight at the hold value (no brief +10 overshoot)
         box_ = getattr(a, "box", False)
-        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 170,
-                            a.squeeze if a.squeeze is not None else (CARTON_HOLD if box_ else SQUEEZE_FIRM),
-                            hold=CARTON_HOLD if box_ else None)   # cartons held firmer
+        GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, GRIP_FULL,
+                            a.squeeze if a.squeeze is not None else CARRY_HOLD,
+                            hold=CARRY_HOLD)   # every rigid object carried at +8 (was +5 except cartons)
     else:
         GRIP = gentle_close(lambda gv: pose(wx, wy, z, pp, gv), OPEN, 172, SQUEEZE_FIRM)
         send(pose(wx, wy, z, pp, GRIP), 650, extra=0.15)
@@ -1808,6 +1816,18 @@ def main():
     up = carry_profile(r0, z, pp, rc, z_want, pmin, straight=6.0)
     glide([pose(rr * math.cos(a0), rr * math.sin(a0), zz, q, GRIP) for rr, zz, q in up], 220 * len(up))
     rc, zc, pcar = up[-1]
+    # user 2026-12-14 "힘 준 상태로 움직여야 ... 소리 안 나게": once lifted the object hangs in the fingers and a thin
+    # wall / soft carton gives way a little, so the command - reading gap (= the grip force) shrinks below the hold.
+    # ONE top-up back to reading + CARRY_HOLD (never more than that: a larger lasting gap is what ground)
+    if not a.soft and GRIP < GRIP_FULL:
+        try:
+            g_ = float(get()["servos"][5])
+            if 60 < g_ < GRIP_FULL - 3 and GRIP - g_ < CARRY_HOLD - 1.5:
+                GRIP = min(GRIP_FULL, g_ + CARRY_HOLD)
+                send(pose(rc * math.cos(a0), rc * math.sin(a0), zc, pcar, GRIP), 250, extra=0.05)
+                print(f"   grip topped up after the lift: fingers at {g_:.1f} -> command {GRIP:.1f} (+{CARRY_HOLD:.0f})")
+        except Exception as e:                       # noqa: BLE001 - a missed top-up must not stop the carry
+            print(f"   grip top-up skipped ({e.__class__.__name__})")
     print(f"3. lifted: fingertip {zc - Z0:.1f} cm above the plate (object bottom ~{zc - Z0 - held:.1f}), "
           f"pitch {pp} -> {pcar}, r {r0:.1f} -> {rc:.1f}")
     send(pose(rc * math.cos(a1), rc * math.sin(a1), zc, pcar, GRIP),

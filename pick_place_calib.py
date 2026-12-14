@@ -1190,6 +1190,8 @@ BODY_UP = 2.5
 # user 2026-12-14 (same time): "로봇팔 기준 바깥쪽으로 0.5cm만 더 보내서 ... 너무 지금 얕게 잡고있어" - after the body grip
 # is chosen (palm checks with the old depth), the fingertips go this much further out along the line from the robot
 BODY_DEEPER = 0.5
+# standing carton, TOP grip (used when no body grip fits): fingertips this much lower than the taught grip_h gives
+TOP_DOWN = 1.8
 # user 2026-12-12 23:1x: "집게가 오른쪽으로 치우쳐져서 몸통이 집게 안으로 다 안 들어왔어 ... 어느 위치든 집게 안에 들어와야".
 # The Picnic's wide side (4.8) in the 6.0 open gap left 0.6 cm a side: a ~1 cm arm error put a finger on the carton.
 # Log: wide squeezes came up empty 3 of 5 times at bearing ~-70, narrow ones (1.1 cm a side) held even with the
@@ -1502,6 +1504,12 @@ def main():
                       f"{a.tip_z:.1f} cm up")
                 past = xt
                 a.tip_past = past
+                # user 2026-12-14: the top grip closed on nothing twice (r 22.3, pitch 47, tip 11.3 on the 11.9 cm
+                # Picnic - only 0.6 cm below its top) -> the fingertips go TOP_DOWN lower (Picnic: ~9.5 cm up)
+                a.tip_z -= TOP_DOWN
+                grip = a.tip_z
+                zg = PL_REAL + a.tip_z
+                print(f"   top grip {TOP_DOWN} cm lower: tip {a.tip_z:.1f} cm up (top {bh0:.1f})")
                 tx, ty = rad * (r_obj + past)
                 pg = pitch_for(tx, ty, [zg], near=pg)
             else:

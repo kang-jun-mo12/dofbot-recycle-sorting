@@ -1051,14 +1051,22 @@ class Collector:
         """the nearest object first - unless something stands in the way at its paper: then that one first.
         TALL standing objects (>= 9 cm: the standing Picnic) go before the others (user 2026-12-07: "순서 이상하게
         해서 막 치던데" - a paper ball carried across the plate knocked the standing Picnic over)"""
-        tall = [q for q in todo if self.HEIGHT.get(q["cls"], 0.0) >= 9.0 and q["cls"] in TASKS]
+        # user 2026-12-14: "물건 옮기는거 높이순으로 진행하게 해줘 ... 높은것부터 옮기게" - the TALLEST object first
+        # (measured carton height when known, else the class height), the nearer one on equal height. A low object
+        # is then never carried past a taller one that is still standing.
+        def hgt(q):
+            b_ = q.get("box")
+            if isinstance(b_, dict) and b_.get("h") and q["cls"] in ("carton_standing", "carton_lying"):
+                return float(b_["h"])
+            return self.HEIGHT.get(q["cls"], 0.0)
         # 16:55: a skipped object (carton whose base is off the plate, on the table) was the nearest, so the
         # object "in the way at its paper" was picked first for it -> start from objects that have a rule
         ruled = [q for q in todo if q["cls"] in TASKS]
-        pick, chain = (min(tall, key=lambda q: q["r"]) if tall else (ruled or todo)[0]), []
-        if tall:
-            self._log(f"auto: {pick.get('yolo_cls') or pick['cls']} is tall ({self.HEIGHT[pick['cls']]:.1f} cm) "
-                      f"- clearing it before the others")
+        pick, chain = (min(ruled, key=lambda q: (-round(hgt(q), 1), q["r"])) if ruled else todo[0]), []
+        tall = [pick] if hgt(pick) >= 9.0 else []
+        self._log(f"auto: tallest first - {pick.get('yolo_cls') or pick['cls']} ({hgt(pick):.1f} cm high)"
+                  + (" | heights: " + ", ".join(f"{q.get('yolo_cls') or q['cls']} {hgt(q):.1f}" for q in ruled)
+                     if len(ruled) > 1 else ""))
         # 2026-12-14: a standing cup "in the way" of the paper ball failed twice (rim grasp refused), then an
         # unknown wrapper "in the way" of the cup was tried, and the paper ball never got its turn (user: "왜
         # 종이공 잡기로 했는데 안잡고 이상한곳 잡은거야?") -> an object that has already failed once is no longer
@@ -1078,13 +1086,13 @@ class Collector:
             # snack bag "in the way" at the blue paper was cleared before the standing Picnic, was carried to the
             # green paper right next to the Picnic and knocked it. A TALL object goes first, full stop: only another
             # tall object in its way may be cleared before it (flat ones lie low under the carried carton)
-            if tall:
-                low = [q for q in b if self.HEIGHT.get(q["cls"], 0.0) < 9.0]
-                if low:
-                    self._log("auto: " + ", ".join(q.get("yolo_cls") or q["cls"] for q in low)
-                              + f" lies near the {pick['colour']} paper, but the tall "
-                              f"{pick.get('yolo_cls') or pick['cls']} goes first (not clearing low objects before it)")
-                b = [q for q in b if self.HEIGHT.get(q["cls"], 0.0) >= 9.0]
+            # tallest first (above): only an object at least as tall as the one to pick may be cleared before it
+            low = [q for q in b if hgt(q) < hgt(pick)]
+            if low:
+                self._log("auto: " + ", ".join(q.get("yolo_cls") or q["cls"] for q in low)
+                          + f" lies near the {pick['colour']} paper, but the taller "
+                          f"{pick.get('yolo_cls') or pick['cls']} goes first (not clearing lower objects before it)")
+            b = [q for q in b if hgt(q) >= hgt(pick)]
             if not b:
                 break
             chain.append(pick)

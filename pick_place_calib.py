@@ -1177,8 +1177,9 @@ OBJECTS = {
     # read off the grasps the user approved: Yakult tip 2.75 past / 3.9 up at pitch 47 -> 3.9 + 4.0 sin 47 = 6.8 above
     # Z0, i.e. 9.3 above the REAL plate there (plate_map: Z0 is ~2.5 above the real plate at r 19-22, where all three
     # upright grasps were taught). grip_h is measured from the real plate (plate_at), the same at every place.
-    # user 2026-12-14: "요구르트병 잡을 때 전체적으로 안쪽으로 0.5cm 당겨서 잡도록 해 모든 위치에서", then "1cm로" -> 1.0
-    "yakult": {"height": 7.5, "grasp": "upright", "grip_h": 9.3, "pitch": 47.0, "open": 6, "inward": 1.0},
+    # user 2026-12-14: "요구르트병 잡을 때 전체적으로 안쪽으로 0.5cm 당겨서 잡도록 해 모든 위치에서", then "1cm로", then
+    # (after trying 1 cm) "0.5cm로 수정해줘" -> 0.5
+    "yakult": {"height": 7.5, "grasp": "upright", "grip_h": 9.3, "pitch": 47.0, "open": 6, "inward": 0.5},
     # user 2026-12-07: the finger that goes INTO the cup caught the rim edge -> open wider (12 instead of 30, spread
     # ~5.9 cm): the inner finger then goes in ~0.4 cm from the cup axis (1.7 cm clear of the wall) and the outer
     # one stays ~3 cm outside the rim, instead of 1.45 / 2.9 cm with the old opening

@@ -73,6 +73,12 @@ PROMPTS = {
         'a plastic cup with a rim',
     ],
 }
+# 2026-12-14 (task 2): another team brings a big yogurt tub (about rice-bowl size). Its own text prototype, merged
+# into "cup" after the softmax: putting these captions into PROMPTS['cup'] moved the cup mean and our own Yoplait
+# crops were missed 6 times (Ak 317/330); as a separate prototype the old result is unchanged (318/330, 26/30, 171/180)
+SUB_PROMPTS = {"cup": ['a large round plastic yogurt tub',
+                       'a big empty plastic yogurt container the size of a rice bowl',
+                       'a wide round plastic food tub without a lid']}
 TEMPLATES = ['a photo of {}.', 'a photo of {}, seen from above.', 'a top-down photo of {} on a black table.', 'a close-up photo of {}.']
 NONE_PROMPTS = ["a black robot gripper", "a black metal robot arm", "an empty black table surface",
                 "a strip of tape on a black table", "a reflection of light on a black surface", "a human hand",
@@ -112,6 +118,13 @@ class ClipKind:
                     t = t / t.norm(dim=-1, keepdim=True)
                     e = t.mean(0)
                     T.append(e / e.norm())
+                self.sub = []                                # extra prototypes -> merged into their kind
+                for k, ps in SUB_PROMPTS.items():
+                    t = m.encode_text(clip.tokenize([tp.format(p) for p in ps for tp in templates])).float()
+                    t = t / t.norm(dim=-1, keepdim=True)
+                    e = t.mean(0)
+                    T.append(e / e.norm())
+                    self.sub.append(KINDS.index(k))
                 self.models.append((name, m, pre, torch.stack(T)))
         # 우리 물체 갤러리 (B/16, 8뷰 특징) - 갤러리를 만든 모델과 같은 모델이 있을 때만
         self.known = None
@@ -145,7 +158,11 @@ class ClipKind:
                 f = f.view(len(crops_bgr), -1, f.shape[-1]).mean(1)
                 f = f / f.norm(dim=-1, keepdim=True)
                 feats[mi] = f.numpy()
-                P = P + torch.softmax(100.0 * f @ T.T, dim=-1).numpy()
+                pm = torch.softmax(100.0 * f @ T.T, dim=-1).numpy()
+                n0 = len(KINDS) + 1
+                for j, kk in enumerate(self.sub):
+                    pm[:, kk] += pm[:, n0 + j]
+                P = P + pm[:, :n0]
         P = P / len(self.models)
         ksim = kkind = None
         if self.known is not None:

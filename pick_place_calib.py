@@ -492,6 +492,10 @@ def arm_up():
 
 
 LAST = {}     # perceive() leaves the object mask and the pixel->robot function here
+BIG_CUP_R = 4.3   # standing cup wider than this (fitted radius, cm) = a big round yogurt tub (our Yoplait: up to 3.6
+                  # in 18 logged runs; a rice-bowl tub ~5-6)
+BIG_CUP_DEPTH = 3.7   # rim grasp: fingers' middle this far below the rim (taught on the Yoplait: 5.5 - 1.8)
+BIG_CUP_IN = 1.7      # rim grasp: inner finger this far inside the wall (taught: 2.1 - 0.4)
 
 # colour papers lie at the edge of the task half disc (centre = middle of the base's front edge = robot (5.5, 0),
 # radius 23 cm). 2026-11-30: the papers were swapped for SMALL squares and "the largest blue region in the photo"
@@ -829,6 +833,39 @@ def perceive(target, H, paper_colours=None, upright=False, calibrate=True, at=No
             x_, y_, R_, H_, iou = fit_upright(lab == i, K, D, E["robot_to_camera"]["rvec"],
                                               E["robot_to_camera"]["tvec_cm"],
                                               p2r(cen[i], (H or 4.0) / 2)[0], H, cup=upright == "cup")
+        LAST["big_cup"] = None
+        if upright == "cup" and box is None and max(R_, LAST.get("fit_Rt", R_)) > BIG_CUP_R:
+            # user 2026-12-14 (task 2): another team brings a big yogurt tub (about rice-bowl size). Our Yoplait
+            # body is 2.1 cm in radius; a much wider cup is that tub -> its height is MEASURED (the Yoplait preset
+            # 5.5 cm would put the fingers at the wrong depth) and the rim grasp is scaled to it (main)
+            # a single silhouette trades height for width: fit at several fixed heights and keep the best; where
+            # the overlap hardly changes with the height (camera nearly above the tub) the height cannot be seen
+            # -> a rice-bowl proportion is assumed (height = 1.2 x rim radius, 5..9 cm)
+            r0_ = 0.8 * max(R_, LAST.get("fit_Rt", R_))
+            fits = []
+            for hh in (4.0, 5.5, 7.0, 8.5, 10.0):
+                f_ = fit_upright(lab == i, K, D, E["robot_to_camera"]["rvec"], E["robot_to_camera"]["tvec_cm"],
+                                 (x_, y_), hh, R0=r0_, cup=True, taper=True)
+                fits.append((f_, LAST.get("fit_Rt", f_[2])))
+            ious = [f_[4] for f_, _ in fits]
+            (x2, y2, R2, H2, iou2), Rt2 = max(fits, key=lambda q: q[0][4])
+            if max(ious) - min(ious) < 0.004:
+                H2 = float(np.clip(1.2 * Rt2, 5.0, 9.0))
+                x2, y2, R2, H2, iou2 = fit_upright(lab == i, K, D, E["robot_to_camera"]["rvec"],
+                                                   E["robot_to_camera"]["tvec_cm"], (x2, y2), H2, R0=R2, cup=True,
+                                                   taper=True)
+                Rt2 = LAST.get("fit_Rt", R2)
+                R2 = max(R2, Rt2 - 0.15 * H2)        # bottom radius not seen either: walls narrowing gently (tub)
+                print(f"   big cup: height not visible from the camera here (overlap {min(ious):.3f}..{max(ious):.3f} "
+                      f"for 4-10 cm) -> assumed {H2:.1f} cm (1.2 x rim radius)")
+            else:
+                print("   big cup: overlap at height 4 / 5.5 / 7 / 8.5 / 10 cm = "
+                      + " / ".join(f"{v:.3f}" for v in ious) + f" -> {H2:.1f} cm")
+            x_, y_, R_, H_, iou, Rt_ = x2, y2, R2, H2, iou2, Rt2
+            H = H_
+            LAST["big_cup"] = {"c": (x_, y_), "R": R_, "Rt": Rt_, "H": H_}
+            print(f"   BIG CUP (radius {max(R_, Rt_):.1f} > {BIG_CUP_R} cm): bottom radius {R_:.1f}, rim radius {Rt_:.1f}, height {H_:.1f} cm "
+                  f"measured from the photo")
         print(f"standing object fit: axis ({x_:.1f}, {y_:.1f}), radius {R_:.1f} cm, height {H_:.1f} cm"
               f"{' (given)' if H is not None else ' (fitted - pass --height if the side is not visible)'}, "
               f"overlap {iou:.2f}; camera {nadir:.1f} cm off to the side; outline method said "
@@ -907,7 +944,7 @@ def perceive(target, H, paper_colours=None, upright=False, calibrate=True, at=No
     return obj, drop, H, width, depth, face, (pc, u, inner, float(np.percentile(pts @ u, 98)))
 
 
-def fit_upright(objmask, K, D, rvec, tvec, xy0, H=None, R0=2.0, cup=False):
+def fit_upright(objmask, K, D, rvec, tvec, xy0, H=None, R0=2.0, cup=False, taper=False):
     """Centre of a STANDING round object (bottle, cup) from its silhouette, valid from any view angle,
     including straight under the camera where the outline is only the top face.
     Model: cylinder of radius R from z=0 (plate) to z=H; its silhouette = convex hull of the projected
@@ -928,6 +965,8 @@ def fit_upright(objmask, K, D, rvec, tvec, xy0, H=None, R0=2.0, cup=False):
         # bottle profile: body radius R up to ~60 % of the height, top/neck radius Rt (Rt = R: cylinder/cup)
         rings = ([(0.0, R), (0.4 * h, R), (0.85 * h, R), (0.95 * h, Rt), (h, Rt)] if cup    # cup: thin wide rim on top
                  else [(0.0, R), (0.3 * h, R), (0.6 * h, R), (0.8 * h, Rt), (h, Rt)])        # bottle: narrower neck
+        if taper:                                      # big tub: walls widening evenly from the bottom to the rim
+            rings = [(z, R + (Rt - R) * z / h) for z in np.linspace(0.0, h, 6)]
         P = np.array([[x + rr * math.cos(t), y + rr * math.sin(t), z] for z, rr in rings for t in ang])
         q, _ = cv2.fisheye.projectPoints(P.reshape(-1, 1, 3), rv, tv, K, D)
         q = (q.reshape(-1, 2) - [x0, y0]) * s
@@ -943,7 +982,7 @@ def fit_upright(objmask, K, D, rvec, tvec, xy0, H=None, R0=2.0, cup=False):
         m = render(x, y, R, Rt, h)
         return 1.0 - (m & tgt).sum() / max(1, (m | tgt).sum())
 
-    v0 = [xy0[0], xy0[1], R0, R0 * (1.4 if cup else 0.8)] + ([] if H is not None else [4.0])
+    v0 = [xy0[0], xy0[1], R0, R0 * (1.4 if cup else 0.8)] + ([] if H is not None else [6.0 if taper else 4.0])
     best = None
     for st in ([1.0, 1.0, 0.5, 0.4] + ([] if H is not None else [2.0]),
                [2.5, 2.5, 1.0, 0.8] + ([] if H is not None else [4.0]),
@@ -957,6 +996,7 @@ def fit_upright(objmask, K, D, rvec, tvec, xy0, H=None, R0=2.0, cup=False):
     x, y, R, Rt = best.x[:4]
     h = H if H is not None else best.x[4]
     print(f"   bottle-shape fit: body radius {R:.1f}, top radius {Rt:.1f} cm")
+    LAST["fit_Rt"] = float(Rt)
     return float(x), float(y), float(R), float(h), 1.0 - float(best.fun)
 
 
@@ -1352,6 +1392,20 @@ def main():
         # cup and one outside, and they close onto the wall. The wrist is turned so the fingers close
         # perpendicular to that wall; the outer finger stays well below the rim (else it catches the rim edge).
         sq_c, e1, side_len = rim_square(H)
+        big = LAST.get("big_cup")
+        if big is not None:
+            # round tub: no flat walls. The taught Yoplait rule kept the same: the wall facing SIDEWAYS, one finger
+            # BIG_CUP_IN inside it and the other outside, rim_along further from the robot, BIG_CUP_DEPTH below
+            # the rim. Only the sizes come from the photo: wall radius = the fitted body radius.
+            sq_c = np.asarray(big["c"], float)
+            e1 = np.array([-rad[1], rad[0]])               # "walls" facing tangentially / radially
+            side_len = 2 * big["Rt"]
+            a.rim_z = max(a.rim_z, H - BIG_CUP_DEPTH)
+            wall_r = big["R"] + (big["Rt"] - big["R"]) * a.rim_z / max(H, 0.1)   # tapered: wall at the pinch height
+            a.rim_mid = wall_r - BIG_CUP_IN + a.rim_gap / 2
+            print(f"   big cup: centre ({sq_c[0]:.1f}, {sq_c[1]:.1f}), wall radius {wall_r:.1f} at the pinch, rim radius "
+                  f"{big['Rt']:.1f}, {H:.1f} cm high -> gripper centre {a.rim_mid:.1f} cm from the axis, "
+                  f"{a.rim_z:.1f} cm above the plate ({H - a.rim_z:.1f} below the rim)")
         e2 = np.array([-e1[1], e1[0]])
         normals = [e1, -e1, e2, -e2]
         tang = np.array([-rad[1], rad[0]])
@@ -1403,6 +1457,7 @@ def main():
         hp, pg, th, cd, diff, outer_z, inner_z = best
         ROLL = 90 + th
         a.tip_past = float((Pxy - sq_c) @ rad)              # radial offset tip -> cup axis (for the drop)
+        a.tip_side = float((Pxy - sq_c) @ tang) if big is not None else 0.0   # big tub: axis ~5 cm to the side
         wx, wy = Pxy
         zg = PL + hp
         zh = PL + H + 4.0
@@ -1719,7 +1774,7 @@ def main():
     dx, dy = best[1]
     if upright:                                      # the bottle axis is tip_past behind the tip
         ud = np.array([dx, dy]) / math.hypot(dx, dy)
-        dx, dy = np.array([dx, dy]) + ud * a.tip_past
+        dx, dy = np.array([dx, dy]) + ud * a.tip_past + np.array([-ud[1], ud[0]]) * getattr(a, "tip_side", 0.0)
     elif not tall and not a.soft and a.inset > 0:      # the object hangs `inset` behind the tip: move the tip out
         ud = np.array([dx, dy]) / math.hypot(dx, dy)
         dx, dy = np.array([dx, dy]) + ud * a.inset * math.cos(math.radians(best[2]))

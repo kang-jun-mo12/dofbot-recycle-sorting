@@ -279,6 +279,9 @@ def guess_pose(kind, f, cal):
     """YOLO 가 자세를 못 줄 때(다른 종류라고 했거나 FastSAM 후보): 서 있는 물체는 카메라 바로 아래 지점에서 먼 쪽으로
     길게 누워 보인다 (lean 큼, 긴 변 ~ 바닥폭 + 높이 x 거리 / 카메라높이). 누운 물체는 긴 변 ~ 높이, 방향 아무렇게나."""
     fp, h = POSED[kind]
+    if kind == "cup" and f["short"] > fp:
+        # 2026-12-14 (task 2): a big yogurt tub (rice-bowl size) has the Yoplait's proportions, not its size
+        fp, h = f["short"], h * f["short"] / fp
     cam_h = float(cal["cam"][2])
     stand_long = fp + h * f["nadir"] / max(cam_h, 1.0)
     d_stand = abs(f["long"] - stand_long) + abs(f["short"] - fp)

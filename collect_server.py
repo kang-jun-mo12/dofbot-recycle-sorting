@@ -1074,6 +1074,17 @@ class Collector:
                           + f" stands in the way at the {pick['colour']} paper but failed before"
                           f" -> not clearing it first, going for {pick.get('yolo_cls') or pick['cls']}")
                 b = [q for q in b if not tried(q)]
+            # user 2026-12-14 15:40: "원래 종이팩 먼저 잡아서 옮기고 해서 다른 물체들 걸리지 않게 하는거 아니었나?" - a
+            # snack bag "in the way" at the blue paper was cleared before the standing Picnic, was carried to the
+            # green paper right next to the Picnic and knocked it. A TALL object goes first, full stop: only another
+            # tall object in its way may be cleared before it (flat ones lie low under the carried carton)
+            if tall:
+                low = [q for q in b if self.HEIGHT.get(q["cls"], 0.0) < 9.0]
+                if low:
+                    self._log("auto: " + ", ".join(q.get("yolo_cls") or q["cls"] for q in low)
+                              + f" lies near the {pick['colour']} paper, but the tall "
+                              f"{pick.get('yolo_cls') or pick['cls']} goes first (not clearing low objects before it)")
+                b = [q for q in b if self.HEIGHT.get(q["cls"], 0.0) >= 9.0]
             if not b:
                 break
             chain.append(pick)

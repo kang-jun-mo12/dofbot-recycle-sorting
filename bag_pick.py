@@ -192,6 +192,31 @@ def any_mask(img):
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
 
 
+def own_colour_mask(before, region):
+    """mask function for the bag's own colours: hue bins (saturated pixels) that are much more common inside its
+    outline than on the plate in a ring around it, in the "before" photo. None if it has no such colour."""
+    hsv = cv2.cvtColor(before, cv2.COLOR_BGR2HSV)
+    sat = (hsv[..., 1] >= 80) & (hsv[..., 2] >= 60)
+    rpx = int(max(40, 0.5 * np.sqrt(region.sum())))
+    ring = (cv2.dilate(region.astype(np.uint8), np.ones((2 * rpx + 1, 2 * rpx + 1), np.uint8)) > 0) & ~region
+    def hist(sel):
+        h = np.bincount(hsv[..., 0][sel & sat], minlength=180).astype(float) / max(1, sel.sum())
+        return np.convolve(np.r_[h[-2:], h, h[:2]], np.ones(5), "valid")      # +-2 bins, hue wraps around
+    hr, hg = hist(region), hist(ring)
+    bins = (hr > 3 * hg + 0.002) & (hr > 0.005)
+    if not bins.any():
+        return None
+    lut = bins.astype(np.uint8) * 255
+    def mfn(img):
+        h_ = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        m = cv2.LUT(h_[..., 0], np.r_[lut, np.zeros(76, np.uint8)])
+        m[(h_[..., 1] < 80) | (h_[..., 2] < 60)] = 0
+        return cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    if ((mfn(before) > 0) & region).sum() < 0.1 * region.sum():
+        return None
+    return mfn
+
+
 def white_mask(img):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     m = cv2.inRange(hsv, (0, 0, 140), (180, 70, 255))
@@ -952,15 +977,18 @@ def main():
             print("   lifted - carrying it (" + ("the fingers stopped on it" if held else "its old spot is behind the arm now") + ")")
             break
         # 2026-12-14: an unknown ORANGE wrapper was missed (fingers closed on nothing) and pushed aside, yet this
-        # said "0% still lying": (1) the red mask hardly covered the orange bag even BEFORE the pick, so the share
-        # was always ~0; (2) the pushed bag lay just beside its old outline. Now the share is measured against
-        # what the same mask saw in the "before" photo (any bright/colourful thing if the colour mask sees too
-        # little of it), and when the fingers felt nothing the area around the old spot is checked too.
+        # said "0% still lying": the red mask hardly saw the orange bag even BEFORE the pick. The share is now
+        # measured against what the same mask saw in the "before" photo. If the colour mask sees too little of the
+        # bag, a mask of the bag's OWN hues is used (hues common in its outline but rare on the plate around it).
+        # (12:06 the first fix used "anything bright or colourful": the plate itself is bluish and half of it is
+        # lit brightly now -> "67% still lying" with the bag in the gripper -> it was let go in the air.)
         mfn = obj_mask
         ref = (mfn(before) > 0) & region
         if ref.sum() < 0.3 * region.sum():
-            mfn = any_mask
-            ref = (mfn(before) > 0) & region
+            own = own_colour_mask(before, region)
+            if own is not None:
+                mfn = own
+                ref = (mfn(before) > 0) & region
         now = mfn(photo()) > 0
         still = (now & region).sum() / max(1, ref.sum())
         print(f"   {100 * still:.0f}% of the bag still lying on the plate ({time.time() - t0:.1f} s so far)")
